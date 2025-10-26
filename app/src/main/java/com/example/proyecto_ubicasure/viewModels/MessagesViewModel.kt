@@ -68,16 +68,15 @@ class MessagesViewModel : ViewModel() {
     private val _errorMsg = MutableStateFlow<String?>(null)
     val errorMsg: StateFlow<String?> = _errorMsg
 
-    // 📥 Cargar mensajes
     fun loadMessages(chatId: String) {
         viewModelScope.launch {
             _isLoading.value = true
             _errorMsg.value = null
             try {
                 val response = api.getMessagesByChat(chatId)
-                _messages.value = response.sortedBy {
-                    it.id.substringAfterLast("_").toIntOrNull() ?: Int.MAX_VALUE
-                }
+                _messages.value = response
+                    .sortedBy { it.timestamp }
+                    .map { it.copy() } // 🔥 Fuerza cambio de referencia
             } catch (e: Exception) {
                 _errorMsg.value = "Error al cargar mensajes: ${e.message}"
             } finally {
@@ -86,7 +85,6 @@ class MessagesViewModel : ViewModel() {
         }
     }
 
-    // 📤 Enviar mensaje
     fun sendMessage(
         chatId: String,
         sender: String,

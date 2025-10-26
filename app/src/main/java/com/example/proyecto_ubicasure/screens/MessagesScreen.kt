@@ -123,7 +123,8 @@ fun MessagesScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
+                .padding(16.dp)
+                .navigationBarsPadding(),
             verticalAlignment = Alignment.CenterVertically
         ) {
             TextField(
@@ -144,12 +145,11 @@ fun MessagesScreen(
                                 chatId = chatId,
                                 sender = usuario,
                                 text = messageText,
-                                onSuccess = {
-                                    messageText = ""
-                                    viewModel.loadMessages(chatId)
-                                },
+                                onSuccess = {},
                                 onError = { /* Mostrar Toast */ }
                             )
+                            messageText = ""
+                            viewModel.loadMessages(chatId)
                         }
                     }
                 )
@@ -162,12 +162,11 @@ fun MessagesScreen(
                             chatId = chatId,
                             sender = usuario,
                             text = messageText,
-                            onSuccess = {
-                                messageText = ""
-                                viewModel.loadMessages(chatId)
-                            },
+                            onSuccess = {},
                             onError = { /* Mostrar Toast */ }
                         )
+                        messageText = ""
+                        viewModel.loadMessages(chatId)
                     }
                 },
                 modifier = Modifier.height(56.dp),
