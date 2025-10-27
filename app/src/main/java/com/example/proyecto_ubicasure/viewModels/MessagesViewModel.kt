@@ -2,6 +2,9 @@ package com.example.proyecto_ubicasure.viewModels
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.Query
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -61,6 +64,8 @@ class MessagesViewModel : ViewModel() {
 
     private val _messages = MutableStateFlow<List<Message>>(emptyList())
     val messages: StateFlow<List<Message>> = _messages
+    private val db = FirebaseFirestore.getInstance()
+    private var messagesListener: ListenerRegistration? = null
 
     private val _isLoading = MutableStateFlow(false)
     val isLoading: StateFlow<Boolean> = _isLoading
@@ -69,20 +74,34 @@ class MessagesViewModel : ViewModel() {
     val errorMsg: StateFlow<String?> = _errorMsg
 
     fun loadMessages(chatId: String) {
-        viewModelScope.launch {
-            _isLoading.value = true
-            _errorMsg.value = null
-            try {
-                val response = api.getMessagesByChat(chatId)
-                _messages.value = response
-                    .sortedBy { it.timestamp }
-                    .map { it.copy() } // 🔥 Fuerza cambio de referencia
-            } catch (e: Exception) {
-                _errorMsg.value = "Error al cargar mensajes: ${e.message}"
-            } finally {
-                _isLoading.value = false
+        _isLoading.value = true
+        _errorMsg.value = null
+        messagesListener?.remove()
+
+        val query = db.collection("messages")
+            .whereEqualTo("chatId", chatId)
+            .orderBy("timestamp", Query.Direction.ASCENDING)
+
+        messagesListener = query.addSnapshotListener { snapshot, e ->
+            _isLoading.value = false
+
+            if (e != null) {
+                _errorMsg.value = "Error al escuchar mensajes: ${e.message}"
+                return@addSnapshotListener
+            }
+
+            if (snapshot != null) {
+                val newMessages = snapshot.documents.mapNotNull { doc ->
+                    doc.toObject(Message::class.java)?.copy(id = doc.id)
+                }
+                _messages.value = newMessages // Actualiza el StateFlow
             }
         }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        messagesListener?.remove()
     }
 
     fun sendMessage(

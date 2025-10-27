@@ -149,7 +149,6 @@ fun MessagesScreen(
                                 onError = { /* Mostrar Toast */ }
                             )
                             messageText = ""
-                            viewModel.loadMessages(chatId)
                         }
                     }
                 )
@@ -166,7 +165,6 @@ fun MessagesScreen(
                             onError = { /* Mostrar Toast */ }
                         )
                         messageText = ""
-                        viewModel.loadMessages(chatId)
                     }
                 },
                 modifier = Modifier.height(56.dp),
