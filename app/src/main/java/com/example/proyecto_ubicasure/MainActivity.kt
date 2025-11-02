@@ -24,8 +24,6 @@ fun MainApp() {
     val userPrefs = remember { UserPreferences(context) }
     val email by userPrefs.email.collectAsState(initial = "No user")
     val navController = rememberNavController()
-
-    // Si no hay usuario logueado, mostrar LoginScreen como inicio
     val startDestination = if (email == "No user") "login" else "home"
 
     AppNavigation(navController = navController, startDestination = startDestination)

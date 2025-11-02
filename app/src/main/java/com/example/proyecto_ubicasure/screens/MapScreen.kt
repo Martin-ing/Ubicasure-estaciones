@@ -1,6 +1,8 @@
 package com.example.proyecto_ubicasure.screens
 
 import android.annotation.SuppressLint
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -23,6 +25,11 @@ import com.google.android.gms.maps.model.LatLng
 import com.google.maps.android.compose.*
 import com.google.android.gms.maps.model.BitmapDescriptorFactory
 import com.google.android.gms.maps.model.CameraPosition
+import androidx.compose.ui.platform.LocalContext
+import com.example.proyecto_ubicasure.R
+import com.example.proyecto_ubicasure.login.UserPreferences
+import com.example.proyecto_ubicasure.viewModels.Alert
+
 
 @SuppressLint("MissingPermission")
 @Composable
@@ -32,8 +39,9 @@ fun MapScreen(
     mapViewModel: MapViewModel = viewModel()
 ) {
     val currentLocation by locationViewModel.currentLocation.collectAsState()
+    val context = LocalContext.current
     val alerts by mapViewModel.alerts.collectAsState()
-    val scope = rememberCoroutineScope()
+    val station by UserPreferences(context).station.collectAsState(initial = "")
 
     val guatemala = LatLng(14.6349, -90.5069)
     val cameraPositionState = rememberCameraPositionState {
@@ -47,8 +55,17 @@ fun MapScreen(
         locationViewModel.fetchCurrentLocation()
     }
 
+    var hasMovedCamera by remember { mutableStateOf(false) }
+
+
     LaunchedEffect(currentLocation) {
-        mapViewModel.loadAlerts(currentLocation)
+        if (currentLocation != null && !hasMovedCamera) {
+            mapViewModel.loadAlerts(currentLocation)
+            cameraPositionState.move(
+                CameraUpdateFactory.newLatLngZoom(currentLocation!!, 18f)
+            )
+            hasMovedCamera = true
+        }
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -58,15 +75,58 @@ fun MapScreen(
             properties = MapProperties(isMyLocationEnabled = true),
             uiSettings = MapUiSettings(zoomControlsEnabled = false)
         ) {
+            val warningIcon = remember {
+                val bitmap = BitmapFactory.decodeResource(context.resources, R.drawable.advertencia)
+                val scaledBitmap = Bitmap.createScaledBitmap(
+                    bitmap,
+                    (bitmap.width * 0.1f).toInt(),
+                    (bitmap.height * 0.1f).toInt(),
+                    false
+                )
+                BitmapDescriptorFactory.fromBitmap(scaledBitmap)
+            }
+            var showInfo by remember { mutableStateOf(false) }
+            var selectedAlert by remember { mutableStateOf<Alert?>(null) }
+
             alerts.forEach { alert ->
                 Marker(
                     state = MarkerState(LatLng(alert.latitude, alert.longitude)),
-                    title = alert.uid,
-                    snippet = "Alerta enviada por ${alert.uid}",
-                    icon = BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_RED),
-                    onClick = { false }
+                    icon = warningIcon,
+                    onClick = {
+                        selectedAlert = alert
+                        showInfo = true
+                        true
+                    }
                 )
             }
+
+            if (showInfo && selectedAlert != null) {
+                AlertDialog(
+                    onDismissRequest = { showInfo = false },
+                    title = { Text("Alerta: ${selectedAlert!!.uid}") },
+                    text = { Text("Alerta enviada por ${selectedAlert!!.uid}") },
+                    confirmButton = {
+                        Button(onClick = {
+                            selectedAlert?.let {
+                                mapViewModel.createChat(
+                                    sender = station,
+                                    receiver = it.uid,
+                                    onSuccess = { showInfo = false },
+                                    onError = { showInfo = false }
+                                )
+                            }
+                        }) {
+                            Text("Iniciar chat")
+                        }
+                    },
+                    dismissButton = {
+                        Button(onClick = { showInfo = false }) {
+                            Text("Cancelar")
+                        }
+                    }
+                )
+            }
+
         }
 
         Column(
@@ -76,15 +136,6 @@ fun MapScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            BadgedBox(
-                badge = { Badge(containerColor = Color.Red, contentColor = Color.White) { Text("1") } }
-            ) {
-                CircularIconButton(
-                    icon = Icons.Default.Notifications,
-                    contentDescription = "Notificaciones"
-                ) { }
-            }
-
             CircularIconButton(
                 icon = Icons.Default.ChatBubble,
                 contentDescription = "Chats"

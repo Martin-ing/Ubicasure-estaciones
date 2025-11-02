@@ -11,6 +11,13 @@ import kotlinx.coroutines.launch
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import retrofit2.http.*
+import okhttp3.MultipartBody
+import okhttp3.RequestBody
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
+import okhttp3.RequestBody.Companion.asRequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.File
+
 
 data class Message(
     val id: String = "",
@@ -32,9 +39,18 @@ interface MessagesApiService {
 
     @DELETE("chats/{chatId}")
     suspend fun deleteChat(@Path("chatId") chatId: String): DeleteResponse
+
+    @Multipart
+    @POST("messages/")
+    suspend fun sendImageMessage(
+        @Part image: MultipartBody.Part,
+        @Part("chatId") chatId: RequestBody,
+        @Part("sender") sender: RequestBody,
+        @Part("type") type: RequestBody,
+        @Part("position") position: RequestBody
+    ): MessageResponse
 }
 
-// 📦 Requests / Responses
 data class MessageRequest(
     val chatId: String,
     val sender: String,
@@ -94,7 +110,7 @@ class MessagesViewModel : ViewModel() {
                 val newMessages = snapshot.documents.mapNotNull { doc ->
                     doc.toObject(Message::class.java)?.copy(id = doc.id)
                 }
-                _messages.value = newMessages // Actualiza el StateFlow
+                _messages.value = newMessages
             }
         }
     }
@@ -132,4 +148,47 @@ class MessagesViewModel : ViewModel() {
             }
         }
     }
+
+    fun sendImage(
+        chatId: String,
+        sender: String,
+        imageFile: File,
+        onSuccess: () -> Unit,
+        onError: (String) -> Unit
+    ) {
+        viewModelScope.launch {
+            try {
+                // Convertir imagen a MultipartBody
+                val requestImageFile = imageFile.asRequestBody("image/*".toMediaTypeOrNull())
+                val multipartImage = MultipartBody.Part.createFormData(
+                    name = "data",
+                    filename = imageFile.name,
+                    body = requestImageFile
+                )
+
+                val chatIdBody = chatId.toRequestBody("text/plain".toMediaTypeOrNull())
+                val senderBody = sender.toRequestBody("text/plain".toMediaTypeOrNull())
+                val typeBody = "Imagen".toRequestBody("text/plain".toMediaTypeOrNull())
+                val positionBody = "right".toRequestBody("text/plain".toMediaTypeOrNull())
+
+                val response = api.sendImageMessage(
+                    multipartImage,
+                    chatIdBody,
+                    senderBody,
+                    typeBody,
+                    positionBody
+                )
+
+                if (response.success) {
+                    onSuccess()
+                } else {
+                    onError(response.message)
+                }
+
+            } catch (e: Exception) {
+                onError(e.message ?: "Error al enviar imagen")
+            }
+        }
+    }
+
 }

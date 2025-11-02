@@ -117,7 +117,7 @@ fun MainContent(
     alertCount: Int?,
     locationViewModel: LocationViewModel,
     isAdmin: Boolean,
-    userPrefs: UserPreferences = UserPreferences(LocalContext.current) // 🔹 para leer station
+    userPrefs: UserPreferences = UserPreferences(LocalContext.current)
 ) {
     val context = LocalContext.current
     var hasLocationPermission by remember {

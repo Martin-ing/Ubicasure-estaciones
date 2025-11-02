@@ -21,6 +21,17 @@ import com.example.proyecto_ubicasure.viewModels.Message
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.Image
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.rememberAsyncImagePainter
+import androidx.compose.material3.AlertDialog
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.lazy.rememberLazyListState
+import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -31,6 +42,29 @@ fun MessagesScreen(
     viewModel: MessagesViewModel = viewModel()
 ) {
     var messageText by remember { mutableStateOf("") }
+    var selectedImageUri by remember { mutableStateOf<Uri?>(null) }
+    var showPreview by remember { mutableStateOf(false) }
+
+    val pickImage = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        uri?.let {
+            selectedImageUri = it
+            showPreview = true
+        }
+    }
+
+    val context = LocalContext.current
+
+    fun uriToFile(uri: Uri): File {
+        val inputStream = context.contentResolver.openInputStream(uri)
+        val file = File(context.cacheDir, "img_${System.currentTimeMillis()}.jpg")
+        file.outputStream().use { output ->
+            inputStream?.copyTo(output)
+        }
+        return file
+    }
+
     val messages by viewModel.messages.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
     val errorMsg by viewModel.errorMsg.collectAsState()
@@ -44,7 +78,6 @@ fun MessagesScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        // --- TopBar ---
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -63,7 +96,7 @@ fun MessagesScreen(
                 viewModel.deleteChat(
                     chatId,
                     onSuccess = { onBack() },
-                    onError = { /* Manejar error */ }
+                    onError = {}
                 )
             }) {
                 Icon(
@@ -74,7 +107,6 @@ fun MessagesScreen(
             }
         }
 
-        // --- Mensajes ---
         Box(
             modifier = Modifier
                 .weight(1f)
@@ -104,7 +136,10 @@ fun MessagesScreen(
                     )
                 }
                 else -> {
+                    val listState = rememberLazyListState()
+
                     LazyColumn(
+                        state = listState,
                         modifier = Modifier.fillMaxSize(),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
@@ -115,11 +150,17 @@ fun MessagesScreen(
                             )
                         }
                     }
+
+                    LaunchedEffect(messages) {
+                        if (messages.isNotEmpty()) {
+                            listState.animateScrollToItem(messages.size - 1)
+                        }
+                    }
+
                 }
             }
         }
 
-        // --- Input ---
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -146,13 +187,22 @@ fun MessagesScreen(
                                 sender = usuario,
                                 text = messageText,
                                 onSuccess = {},
-                                onError = { /* Mostrar Toast */ }
+                                onError = {}
                             )
                             messageText = ""
                         }
                     }
                 )
             )
+            Spacer(modifier = Modifier.width(8.dp))
+            Button(
+                onClick = { pickImage.launch("image/*") },
+                modifier = Modifier.height(56.dp),
+                shape = MaterialTheme.shapes.small
+            ) {
+                Text("📷")
+            }
+
             Spacer(modifier = Modifier.width(8.dp))
             Button(
                 onClick = {
@@ -162,7 +212,7 @@ fun MessagesScreen(
                             sender = usuario,
                             text = messageText,
                             onSuccess = {},
-                            onError = { /* Mostrar Toast */ }
+                            onError = {}
                         )
                         messageText = ""
                     }
@@ -172,6 +222,42 @@ fun MessagesScreen(
             ) {
                 Text(text = "Enviar", fontSize = 16.sp)
             }
+        }
+        if (showPreview && selectedImageUri != null) {
+            AlertDialog(
+                onDismissRequest = { showPreview = false },
+                confirmButton = {
+                    Button(onClick = {
+                        selectedImageUri?.let { uri ->
+                            val file = uriToFile(uri)
+                            viewModel.sendImage(
+                                chatId = chatId,
+                                sender = usuario,
+                                imageFile = file,
+                                onSuccess = { showPreview = false },
+                                onError = { showPreview = false }
+                            )
+                        }
+                    }) {
+                        Text("Enviar imagen")
+                    }
+                },
+                dismissButton = {
+                    Button(onClick = { showPreview = false }) {
+                        Text("Cancelar")
+                    }
+                },
+                text = {
+                    Image(
+                        painter = rememberAsyncImagePainter(selectedImageUri),
+                        contentDescription = "Vista previa",
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(250.dp),
+                        contentScale = ContentScale.Crop
+                    )
+                }
+            )
         }
     }
 }
@@ -194,11 +280,24 @@ private fun MessageBubble(message: Message, isMine: Boolean) {
                 .background(bubbleColor, shape = RoundedCornerShape(8.dp))
                 .padding(8.dp)
         ) {
-            Text(
-                text = message.data,
-                color = textColor,
-                style = MaterialTheme.typography.bodyMedium
-            )
+            if (message.type == "Imagen") {
+                Image(
+                    painter = rememberAsyncImagePainter(message.data),
+                    contentDescription = "Imagen enviada",
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 100.dp, max = 250.dp)
+                        .clip(RoundedCornerShape(8.dp)),
+                    contentScale = ContentScale.Crop
+                )
+            } else {
+                Text(
+                    text = message.data,
+                    color = textColor,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+
             Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = message.timestamp,

@@ -1,30 +1,42 @@
 package com.example.proyecto_ubicasure.screens
 
-
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-
-data class Member(val id: Int, val name: String)
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavController
+import com.example.proyecto_ubicasure.login.UserPreferences
+import com.example.proyecto_ubicasure.viewModels.Member
+import com.example.proyecto_ubicasure.viewModels.MembersViewModel
 
 @Composable
-fun MembersScreen() {
-    val memberList = listOf(
-        Member(1, "Miembro 1"),
-        Member(2, "Miembro 2"),
-        Member(3, "Miembro 3")
-    )
+fun MembersScreen(
+    navController: NavController,
+    viewModel: MembersViewModel = viewModel()
+) {
+    val context = LocalContext.current
+    val userPrefs = remember { UserPreferences(context) }
+    val station by userPrefs.station.collectAsState(initial = "")
+
+    val state by viewModel.state.collectAsState()
+
+    // Cargar miembros al iniciar o cambiar la estación
+    LaunchedEffect(station) {
+        if (station.isNotEmpty()) {
+            viewModel.fetchMembers(station)
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -40,7 +52,7 @@ fun MembersScreen() {
         )
 
         Button(
-            onClick = {  },
+            onClick = { navController.navigate("register_member") },
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(8.dp),
             colors = ButtonDefaults.buttonColors(
@@ -57,18 +69,36 @@ fun MembersScreen() {
 
         Spacer(modifier = Modifier.height(24.dp))
 
-        LazyColumn(
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            items(memberList) { member ->
-                MemberCard(memberName = member.name)
+        // Mostrar loader, error o lista de miembros
+        when {
+            state.isLoading -> {
+                CircularProgressIndicator()
+            }
+            state.error != null -> {
+                Text(
+                    text = state.error!!,
+                    color = Color.Red,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+            state.members.isEmpty() -> {
+                Text("No hay miembros registrados para esta estación.")
+            }
+            else -> {
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    items(state.members) { member ->
+                        MemberCard(member = member)
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-fun MemberCard(memberName: String) {
+fun MemberCard(member: Member) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
@@ -83,7 +113,7 @@ fun MemberCard(memberName: String) {
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
-                text = memberName,
+                text = member.fullName,
                 fontSize = 20.sp,
                 fontWeight = FontWeight.SemiBold
             )
@@ -91,7 +121,7 @@ fun MemberCard(memberName: String) {
             Spacer(modifier = Modifier.height(12.dp))
 
             Button(
-                onClick = { },
+                onClick = { /* Acción de administrar */ },
                 shape = RoundedCornerShape(50),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = Color(0xFFD9D9D9),
@@ -102,10 +132,4 @@ fun MemberCard(memberName: String) {
             }
         }
     }
-}
-
-@Preview(showBackground = true, backgroundColor = 0xFFF5F5F5)
-@Composable
-fun MembersScreenPreview() {
-    MembersScreen()
 }
