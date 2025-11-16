@@ -15,6 +15,7 @@ class UserPreferences(private val context: Context) {
         val EMAIL_KEY = stringPreferencesKey("email")
         val STATION_KEY = stringPreferencesKey("station")
         val POSITION_KEY = stringPreferencesKey("position")
+        val CODE_KEY = stringPreferencesKey("code")
     }
 
     val email: Flow<String> = context.dataStore.data.map { prefs ->
@@ -29,11 +30,16 @@ class UserPreferences(private val context: Context) {
         prefs[POSITION_KEY] ?: ""
     }
 
-    suspend fun saveUser(email: String, station: String, position: String) {
+    val code: Flow<String> = context.dataStore.data.map { prefs ->
+        prefs[CODE_KEY] ?: ""
+    }
+
+    suspend fun saveUser(email: String, station: String, position: String, code: String) {
         context.dataStore.edit { prefs ->
             prefs[EMAIL_KEY] = email
             prefs[STATION_KEY] = station
             prefs[POSITION_KEY] = position
+            prefs[CODE_KEY] = code
         }
     }
 

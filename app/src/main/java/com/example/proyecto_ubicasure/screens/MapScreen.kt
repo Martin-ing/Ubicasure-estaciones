@@ -103,14 +103,14 @@ fun MapScreen(
             if (showInfo && selectedAlert != null) {
                 AlertDialog(
                     onDismissRequest = { showInfo = false },
-                    title = { Text("Alerta: ${selectedAlert!!.uid}") },
-                    text = { Text("Alerta enviada por ${selectedAlert!!.uid}") },
+                    title = { Text("Alerta: ${selectedAlert!!.email}") },
+                    text = { Text("Alerta enviada por ${selectedAlert!!.email}") },
                     confirmButton = {
                         Button(onClick = {
                             selectedAlert?.let {
                                 mapViewModel.createChat(
                                     sender = station,
-                                    receiver = it.uid,
+                                    receiver = it.email,
                                     onSuccess = { showInfo = false },
                                     onError = { showInfo = false }
                                 )

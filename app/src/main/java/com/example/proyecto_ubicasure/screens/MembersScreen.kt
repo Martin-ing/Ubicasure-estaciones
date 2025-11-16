@@ -31,7 +31,6 @@ fun MembersScreen(
 
     val state by viewModel.state.collectAsState()
 
-    // Cargar miembros al iniciar o cambiar la estación
     LaunchedEffect(station) {
         if (station.isNotEmpty()) {
             viewModel.fetchMembers(station)
@@ -68,8 +67,7 @@ fun MembersScreen(
         }
 
         Spacer(modifier = Modifier.height(24.dp))
-
-        // Mostrar loader, error o lista de miembros
+        
         when {
             state.isLoading -> {
                 CircularProgressIndicator()
@@ -119,17 +117,12 @@ fun MemberCard(member: Member) {
             )
 
             Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                text = member.code,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.SemiBold
+            )
 
-            Button(
-                onClick = { /* Acción de administrar */ },
-                shape = RoundedCornerShape(50),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Color(0xFFD9D9D9),
-                    contentColor = Color.Black
-                )
-            ) {
-                Text(text = "Administrar")
-            }
         }
     }
 }

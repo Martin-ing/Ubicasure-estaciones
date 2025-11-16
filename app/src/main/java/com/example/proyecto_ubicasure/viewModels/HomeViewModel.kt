@@ -14,7 +14,7 @@ import retrofit2.http.Query
 
 
 data class Alert(
-    val uid: String,
+    val email: String,
     val latitude: Double,
     val longitude: Double
 )

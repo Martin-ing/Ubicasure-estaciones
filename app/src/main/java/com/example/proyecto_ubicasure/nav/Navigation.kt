@@ -33,6 +33,8 @@ fun AppNavigation(
         composable(Screen.Chat.route) { ChatScreen(navController) }
         composable(Screen.Members.route) { MembersScreen(navController) }
         composable("register_member") { RegisterMemberScreen(navController) }
+        composable("reports") { ReportsScreen(navController) }
+        composable("report_form") { ReportFormScreen(navController) }
 
         composable(
             route = "messages/{chatId}/{usuario}",

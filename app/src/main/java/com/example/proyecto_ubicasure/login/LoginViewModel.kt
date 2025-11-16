@@ -35,7 +35,8 @@ data class LoginResponse(
 data class Miembro(
     val email: String,
     val station: String,
-    val position: String
+    val position: String,
+    val code: String
 )
 
 class LoginViewModel(private val userPrefs: UserPreferences) : ViewModel() {
@@ -59,7 +60,8 @@ class LoginViewModel(private val userPrefs: UserPreferences) : ViewModel() {
                     userPrefs.saveUser(
                         email = miembro.email,
                         station = miembro.station,
-                        position = miembro.position
+                        position = miembro.position,
+                        code = code
                     )
                     _loginState.value = "success"
                 } else {

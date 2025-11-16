@@ -10,7 +10,6 @@ import retrofit2.converter.gson.GsonConverterFactory
 import retrofit2.http.GET
 import retrofit2.http.Path
 
-// Representa un miembro según la respuesta de la API
 data class Member(
     val email: String,
     val fullName: String,
@@ -20,7 +19,6 @@ data class Member(
     val code: String
 )
 
-// Estado de la pantalla
 data class MembersState(
     val isLoading: Boolean = false,
     val members: List<Member> = emptyList(),

@@ -24,8 +24,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.proyecto_ubicasure.viewModels.HomeViewModel
 import com.example.proyecto_ubicasure.viewModels.LocationViewModel
 import com.example.proyecto_ubicasure.login.UserPreferences
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
 @Composable
@@ -38,18 +36,37 @@ fun HomeScreen(
     val context = LocalContext.current
     val currentLocation by locationViewModel.currentLocation.collectAsState()
     val alertCount by homeViewModel.alertCount.collectAsState()
-
-    // Estado de position desde DataStore
     val position by userPrefs.position.collectAsState(initial = "")
-
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(Unit) {
-        locationViewModel.fetchCurrentLocation()
+    var hasLocationPermission by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.ACCESS_FINE_LOCATION
+            ) == PackageManager.PERMISSION_GRANTED
+        )
     }
 
-    LaunchedEffect(currentLocation) {
-        homeViewModel.loadNearbyAlerts(currentLocation)
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasLocationPermission = granted
+        if (granted) {
+            locationViewModel.fetchCurrentLocation()
+        }
+    }
+
+    LaunchedEffect(hasLocationPermission) {
+        if (hasLocationPermission) {
+            locationViewModel.fetchCurrentLocation()
+        }
+    }
+
+    LaunchedEffect(currentLocation, hasLocationPermission) {
+        if (hasLocationPermission && currentLocation != null) {
+            homeViewModel.loadNearbyAlerts(currentLocation)
+        }
     }
 
     Scaffold(
@@ -62,6 +79,8 @@ fun HomeScreen(
             currentLocation = currentLocation,
             alertCount = alertCount,
             locationViewModel = locationViewModel,
+            hasLocationPermission = hasLocationPermission,
+            onRequestPermission = { locationPermissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION) },
             isAdmin = position == "Jefe de Estacion"
         )
     }
@@ -116,30 +135,12 @@ fun MainContent(
     currentLocation: LatLng?,
     alertCount: Int?,
     locationViewModel: LocationViewModel,
+    hasLocationPermission: Boolean,
+    onRequestPermission: () -> Unit,
     isAdmin: Boolean,
     userPrefs: UserPreferences = UserPreferences(LocalContext.current)
 ) {
-    val context = LocalContext.current
-    var hasLocationPermission by remember {
-        mutableStateOf(
-            ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.ACCESS_FINE_LOCATION
-            ) == PackageManager.PERMISSION_GRANTED
-        )
-    }
-
     val station by userPrefs.station.collectAsState(initial = "")
-
-    val locationPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        hasLocationPermission = granted
-        if (granted) {
-            locationViewModel.fetchCurrentLocation()
-            navController.navigate("map")
-        }
-    }
 
     Column(
         modifier = modifier
@@ -157,6 +158,13 @@ fun MainContent(
             enabled = isAdmin
         )
 
+        Spacer(modifier = Modifier.height(16.dp))
+
+        AppButton(
+            text = "Ver reportes",
+            onClick = { navController.navigate("reports") },
+        )
+
         if (station.isNotEmpty()) {
             Spacer(modifier = Modifier.height(8.dp))
             Text(
@@ -169,7 +177,11 @@ fun MainContent(
 
         Spacer(modifier = Modifier.weight(1f))
 
-        AlertSection(alertCount = alertCount)
+        if (hasLocationPermission) {
+            AlertSection(alertCount = alertCount)
+        } else {
+            NoLocationAccess(onRequestPermission)
+        }
 
         Spacer(modifier = Modifier.weight(1f))
 
@@ -180,13 +192,38 @@ fun MainContent(
                     locationViewModel.fetchCurrentLocation()
                     navController.navigate("map")
                 } else {
-                    locationPermissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+                    onRequestPermission()
                 }
             }
         )
     }
 }
 
+@Composable
+fun NoLocationAccess(onRequestPermission: () -> Unit) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Icon(
+            imageVector = Icons.Default.LocationOff,
+            contentDescription = null,
+            tint = Color.Gray,
+            modifier = Modifier.size(64.dp)
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = "Activa el acceso a la ubicación para ver tus alertas cercanas",
+            color = Color.Gray,
+            fontSize = 16.sp,
+            textAlign = TextAlign.Center
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        Button(onClick = onRequestPermission) {
+            Text("Conceder permiso")
+        }
+    }
+}
 
 @Composable
 fun AppButton(text: String, onClick: () -> Unit, enabled: Boolean = true) {
@@ -211,7 +248,6 @@ fun AppButton(text: String, onClick: () -> Unit, enabled: Boolean = true) {
 @Composable
 fun AlertSection(alertCount: Int?) {
     if (alertCount == null) {
-        // 🔹 Mientras cargan las alertas
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
@@ -231,17 +267,9 @@ fun AlertSection(alertCount: Int?) {
         }
     } else {
         val (icon, color, message) = if (alertCount > 0) {
-            Triple(
-                Icons.Filled.Warning,
-                Color(0xFFE53935),
-                "Tienes $alertCount alertas"
-            )
+            Triple(Icons.Filled.Warning, Color(0xFFE53935), "Tienes $alertCount alertas")
         } else {
-            Triple(
-                Icons.Filled.CheckCircle,
-                Color.DarkGray,
-                "No tienes alertas"
-            )
+            Triple(Icons.Filled.CheckCircle, Color.DarkGray, "No tienes alertas")
         }
 
         Column(
