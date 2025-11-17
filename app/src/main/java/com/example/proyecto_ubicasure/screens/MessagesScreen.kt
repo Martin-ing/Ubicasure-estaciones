@@ -185,6 +185,7 @@ fun MessagesScreen(
                             viewModel.sendMessage(
                                 chatId = chatId,
                                 sender = usuario,
+                                nombreDelUsuario = usuario,
                                 text = messageText,
                                 onSuccess = {},
                                 onError = {}
@@ -210,6 +211,7 @@ fun MessagesScreen(
                         viewModel.sendMessage(
                             chatId = chatId,
                             sender = usuario,
+                            nombreDelUsuario = usuario,
                             text = messageText,
                             onSuccess = {},
                             onError = {}
@@ -233,6 +235,7 @@ fun MessagesScreen(
                             viewModel.sendImage(
                                 chatId = chatId,
                                 sender = usuario,
+                                senderName = usuario,
                                 imageFile = file,
                                 onSuccess = { showPreview = false },
                                 onError = { showPreview = false }
@@ -280,6 +283,13 @@ private fun MessageBubble(message: Message, isMine: Boolean) {
                 .background(bubbleColor, shape = RoundedCornerShape(8.dp))
                 .padding(8.dp)
         ) {
+
+            Text(
+                text = message.senderName,
+                color = textColor.copy(alpha = 0.7f),
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp)
+            )
+            Spacer(modifier = Modifier.height(4.dp))
             if (message.type == "Imagen") {
                 Image(
                     painter = rememberAsyncImagePainter(message.data),

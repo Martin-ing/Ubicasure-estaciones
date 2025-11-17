@@ -111,6 +111,7 @@ fun MapScreen(
                                 mapViewModel.createChat(
                                     sender = station,
                                     receiver = it.email,
+                                    navController = navController,
                                     onSuccess = { showInfo = false },
                                     onError = { showInfo = false }
                                 )

@@ -19,6 +19,8 @@ import androidx.compose.ui.platform.LocalContext
 import com.example.proyecto_ubicasure.viewModels.Report
 import com.example.proyecto_ubicasure.viewModels.ReportsViewModel
 import com.example.proyecto_ubicasure.viewModels.ReportsViewModelFactory
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.RoundedCornerShape
 
 @Composable
 fun ReportsScreen(
@@ -129,15 +131,53 @@ fun ReportsScreen(
 fun ReportCard(report: Report, onView: () -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
+        border = BorderStroke(1.dp, Color.LightGray)
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text("Usuario atendido: ${report.userEmail}", fontWeight = FontWeight.Bold)
-            Text("Fecha: ${report.createdAt.take(10)}")
-            Spacer(modifier = Modifier.height(8.dp))
-            Button(onClick = onView) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 16.dp, horizontal = 16.dp),
+            horizontalAlignment = Alignment.Start
+        ) {
+
+            Text(
+                text = "Usuario atendido:",
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.Gray
+            )
+            Text(
+                text = report.userEmail,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Text(
+                text = "Fecha:",
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.Gray
+            )
+            Text(
+                text = report.createdAt.take(10),
+                fontSize = 16.sp
+            )
+
+            Spacer(modifier = Modifier.height(20.dp))
+
+            Button(
+                onClick = onView,
+                modifier = Modifier.align(Alignment.CenterHorizontally),
+                shape = RoundedCornerShape(12.dp)
+            ) {
                 Text("Ver reporte")
             }
         }
     }
 }
+
