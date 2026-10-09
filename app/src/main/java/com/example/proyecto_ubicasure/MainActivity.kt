@@ -1,30 +1,75 @@
 package com.example.proyecto_ubicasure
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.proyecto_ubicasure.login.UserPreferences
 import com.example.proyecto_ubicasure.nav.AppNavigation
+import com.example.proyecto_ubicasure.notifications.AlertDestination
+import com.example.proyecto_ubicasure.notifications.AlertNotifications
+import com.example.proyecto_ubicasure.notifications.PushRegistration
+import kotlinx.coroutines.flow.MutableStateFlow
 
 class MainActivity : ComponentActivity() {
+    private val notificationTarget = MutableStateFlow<AlertDestination?>(null)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        AlertNotifications.createChannel(this)
+        notificationTarget.value = AlertDestination.fromIntent(intent)
         setContent {
-            MainApp()
+            val target by notificationTarget.collectAsState()
+            MainApp(target) {
+                notificationTarget.value = null
+                intent.removeExtra("alertId")
+                intent.removeExtra("latitude")
+                intent.removeExtra("longitude")
+            }
         }
+    }
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        notificationTarget.value = AlertDestination.fromIntent(intent)
+    }
+    override fun onResume() {
+        super.onResume()
+        if (PushRegistration.isSignedIn(this)) PushRegistration.enqueue(this)
     }
 }
 
 @Composable
-fun MainApp() {
+fun MainApp(notificationTarget: AlertDestination? = null, onNotificationHandled: () -> Unit = {}) {
     val context = LocalContext.current
-    val userPrefs = remember { UserPreferences(context) }
-    val email by userPrefs.email.collectAsState(initial = "No user")
+    val prefs = remember { UserPreferences(context.applicationContext) }
+    val session by prefs.session.collectAsState(initial = null)
+    val currentSession = session
+    if (currentSession == null) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        return
+    }
     val navController = rememberNavController()
-    val startDestination = if (email == "No user") "login" else "home"
-
-    AppNavigation(navController = navController, startDestination = startDestination)
+    val startDestination = remember { if (currentSession.isSignedIn) "home" else "login" }
+    val entry by navController.currentBackStackEntryAsState()
+    LaunchedEffect(currentSession.email, currentSession.token) {
+        PushRegistration.onSessionChanged(context, currentSession.isSignedIn)
+    }
+    AppNavigation(navController, startDestination)
+    LaunchedEffect(notificationTarget, currentSession.isSignedIn, entry?.destination?.route) {
+        if (notificationTarget != null && currentSession.isSignedIn && entry != null && entry?.destination?.route != "login") {
+            val target = notificationTarget
+            navController.navigate("map?alertId=${Uri.encode(target.alertId ?: "")}&lat=${target.latitude ?: ""}&lon=${target.longitude ?: ""}") { launchSingleTop = true }
+            onNotificationHandled()
+        }
+    }
 }

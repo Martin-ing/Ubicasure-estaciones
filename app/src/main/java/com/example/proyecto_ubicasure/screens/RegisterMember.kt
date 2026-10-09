@@ -19,11 +19,14 @@ import com.example.proyecto_ubicasure.viewModels.RegisterMemberViewModel
 @Composable
 fun RegisterMemberScreen(navController: NavController) {
     val context = LocalContext.current
-    val viewModel: RegisterMemberViewModel = viewModel(factory = viewModelFactory {
-        initializer {
-            RegisterMemberViewModel(context)
+
+    val viewModel: RegisterMemberViewModel = viewModel(
+        factory = viewModelFactory {
+            initializer {
+                RegisterMemberViewModel(context)
+            }
         }
-    })
+    )
 
     val state by viewModel.state.collectAsState()
 
@@ -38,14 +41,21 @@ fun RegisterMemberScreen(navController: NavController) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Text("Registrar nuevo miembro", fontSize = 26.sp, fontWeight = FontWeight.Bold)
+
+        Text(
+            text = "Registrar nuevo miembro",
+            fontSize = 26.sp,
+            fontWeight = FontWeight.Bold
+        )
+
         Spacer(modifier = Modifier.height(24.dp))
 
         OutlinedTextField(
             value = email,
             onValueChange = { email = it },
             label = { Text("Correo electrónico") },
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true
         )
 
         Spacer(modifier = Modifier.height(12.dp))
@@ -54,7 +64,8 @@ fun RegisterMemberScreen(navController: NavController) {
             value = fullName,
             onValueChange = { fullName = it },
             label = { Text("Nombre completo") },
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true
         )
 
         Spacer(modifier = Modifier.height(12.dp))
@@ -63,36 +74,99 @@ fun RegisterMemberScreen(navController: NavController) {
             value = phone,
             onValueChange = { phone = it },
             label = { Text("Teléfono") },
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true
         )
 
         Spacer(modifier = Modifier.height(24.dp))
 
         Button(
             onClick = {
-                viewModel.registerMember(email, fullName, phone) {
-                    navController.popBackStack()
-                }
+                viewModel.registerMember(
+                    email = email,
+                    fullName = fullName,
+                    phone = phone
+                )
             },
+            enabled = !state.isLoading,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(56.dp)
         ) {
+
             if (state.isLoading) {
-                CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp)
+                CircularProgressIndicator(
+                    color = Color.White,
+                    strokeWidth = 2.dp,
+                    modifier = Modifier.size(24.dp)
+                )
             } else {
                 Text("Registrar")
             }
         }
 
-        state.errorMessage?.let {
+        state.errorMessage?.let { error ->
             Spacer(modifier = Modifier.height(16.dp))
-            Text(it, color = Color.Red, fontWeight = FontWeight.Medium)
-        }
 
-        if (state.success) {
-            Spacer(modifier = Modifier.height(16.dp))
-            Text("Miembro registrado exitosamente ✅", color = Color.Green)
+            Text(
+                text = error,
+                color = Color.Red,
+                fontWeight = FontWeight.Medium
+            )
         }
+    }
+    state.generatedCode?.let { code ->
+
+        AlertDialog(
+            onDismissRequest = {},
+
+            title = {
+                Text(
+                    text = "Miembro registrado",
+                    fontWeight = FontWeight.Bold
+                )
+            },
+
+            text = {
+                Column {
+
+                    Text(
+                        text = "El miembro fue registrado correctamente."
+                    )
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Text(
+                        text = "Su key de acceso es:",
+                        fontWeight = FontWeight.Medium
+                    )
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Text(
+                        text = code,
+                        fontSize = 26.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    Text(
+                        text = "Guarda o comparte esta key ahora. " +
+                                "Por seguridad, no podrá consultarse nuevamente."
+                    )
+                }
+            },
+
+            confirmButton = {
+                Button(
+                    onClick = {
+                        navController.popBackStack()
+                    }
+                ) {
+                    Text("Entendido")
+                }
+            }
+        )
     }
 }

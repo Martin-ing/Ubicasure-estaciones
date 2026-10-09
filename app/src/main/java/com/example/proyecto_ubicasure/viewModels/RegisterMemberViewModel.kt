@@ -4,19 +4,23 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.proyecto_ubicasure.login.UserPreferences
+import com.example.proyecto_ubicasure.network.normalizeGuatemalaPhone
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import retrofit2.HttpException
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import retrofit2.http.Body
 import retrofit2.http.GET
+import retrofit2.http.Header
 import retrofit2.http.POST
 import retrofit2.http.Path
 
 data class RegisterMemberState(
     val isLoading: Boolean = false,
     val success: Boolean = false,
+    val generatedCode: String? = null,
     val errorMessage: String? = null
 )
 
@@ -38,16 +42,21 @@ data class MemberResponse(
     val fullName: String,
     val phone: String,
     val position: String,
-    val station: String,
-    val code: String
+    val station: String
 )
 
 interface MembersApi {
     @GET("members/getByStation/{station}")
-    suspend fun getMembersByStation(@Path("station") station: String): List<MemberResponse>
+    suspend fun getMembersByStation(
+        @Header("Authorization") authorization: String,
+        @Path("station") station: String
+    ): List<MemberResponse>
 
     @POST("members")
-    suspend fun registerMember(@Body body: RegisterMemberRequest): RegisterMemberResponse
+    suspend fun registerMember(
+        @Header("Authorization") authorization: String,
+        @Body body: RegisterMemberRequest
+    ): RegisterMemberResponse
 }
 
 class RegisterMemberViewModel(context: Context) : ViewModel() {
@@ -72,40 +81,76 @@ class RegisterMemberViewModel(context: Context) : ViewModel() {
         }
     }
 
-    fun registerMember(email: String, fullName: String, phone: String, onSuccess: () -> Unit) {
+    fun registerMember(
+        email: String,
+        fullName: String,
+        phone: String
+    ) {
         viewModelScope.launch {
             if (email.isBlank() || fullName.isBlank() || phone.isBlank()) {
-                _state.value = RegisterMemberState(errorMessage = "Por favor completa todos los campos.")
+                _state.value = RegisterMemberState(
+                    errorMessage = "Por favor completa todos los campos."
+                )
+                return@launch
+            }
+
+            val normalizedPhone = normalizeGuatemalaPhone(phone)
+            if (normalizedPhone == null) {
+                _state.value = RegisterMemberState(errorMessage = "Ingresa un teléfono de Guatemala de 8 dígitos, con +502 opcional.")
                 return@launch
             }
 
             _state.value = RegisterMemberState(isLoading = true)
 
             try {
-                // Verificar si el correo ya existe
-                val members = membersApi.getMembersByStation(_station.value)
-                val exists = members.any { it.email.equals(email, ignoreCase = true) }
+                val authorization = userPrefs.getAuthorizationHeader()
 
-                if (exists) {
-                    _state.value = RegisterMemberState(errorMessage = "El correo ya está en uso por otro miembro.")
-                    return@launch
-                }
-
-                // Registrar nuevo miembro
-                val request = RegisterMemberRequest(
-                    email = email,
-                    fullName = fullName,
-                    phone = phone,
-                    position = "miembro",
+                val members = membersApi.getMembersByStation(
+                    authorization = authorization,
                     station = _station.value
                 )
 
-                membersApi.registerMember(request)
-                _state.value = RegisterMemberState(success = true)
-                onSuccess()
+                val exists = members.any {
+                    it.email.equals(email, ignoreCase = true)
+                }
 
+                if (exists) {
+                    _state.value = RegisterMemberState(
+                        errorMessage = "El correo ya está en uso por otro miembro."
+                    )
+                    return@launch
+                }
+
+                val request = RegisterMemberRequest(
+                    email = email.trim(),
+                    fullName = fullName.trim(),
+                    phone = normalizedPhone,
+                    position = "Miembro",
+                    station = _station.value
+                )
+
+                val response = membersApi.registerMember(
+                    authorization = authorization,
+                    body = request
+                )
+
+                _state.value = RegisterMemberState(
+                    success = true,
+                    generatedCode = response.code
+                )
+            } catch (e: HttpException) {
+                _state.value = RegisterMemberState(
+                    errorMessage = when (e.code()) {
+                        401 -> "La sesión ha expirado o el token no es válido."
+                        403 -> "Solo un jefe de estación puede registrar nuevos miembros."
+                        409 -> "El correo ya está en uso por otro miembro."
+                        else -> "Error ${e.code()}: ${e.message()}"
+                    }
+                )
             } catch (e: Exception) {
-                _state.value = RegisterMemberState(errorMessage = "Error: ${e.message}")
+                _state.value = RegisterMemberState(
+                    errorMessage = "Error: ${e.message}"
+                )
             } finally {
                 _state.value = _state.value.copy(isLoading = false)
             }

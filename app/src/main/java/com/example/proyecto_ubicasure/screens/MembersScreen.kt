@@ -19,17 +19,24 @@ import androidx.navigation.NavController
 import com.example.proyecto_ubicasure.login.UserPreferences
 import com.example.proyecto_ubicasure.viewModels.Member
 import com.example.proyecto_ubicasure.viewModels.MembersViewModel
+import com.example.proyecto_ubicasure.viewModels.MembersViewModelFactory
 
 @Composable
 fun MembersScreen(
-    navController: NavController,
-    viewModel: MembersViewModel = viewModel()
+    navController: NavController
 ) {
     val context = LocalContext.current
     val userPrefs = remember { UserPreferences(context) }
+    val viewModel: MembersViewModel = viewModel(
+        factory = MembersViewModelFactory(userPrefs)
+    )
     val station by userPrefs.station.collectAsState(initial = "")
+    val position by userPrefs.position.collectAsState(initial = "")
 
     val state by viewModel.state.collectAsState()
+    var memberToEdit by remember {
+        mutableStateOf<Member?>(null)
+    }
 
     LaunchedEffect(station) {
         if (station.isNotEmpty()) {
@@ -87,7 +94,197 @@ fun MembersScreen(
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     items(state.members) { member ->
-                        MemberCard(member = member)
+
+                        MemberCard(
+                            member = member,
+                            isResetting = state.resettingEmail == member.email,
+                            canEdit = position == "Jefe de Estacion",
+
+                            onResetCode = {
+                                viewModel.resetCode(member.email)
+                            },
+
+                            onEdit = {
+                                memberToEdit = member
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+    state.generatedCode?.let { code ->
+
+        AlertDialog(
+            onDismissRequest = {
+                viewModel.clearGeneratedCode()
+            },
+            title = {
+                Text("Nueva key generada")
+            },
+            text = {
+                Column {
+                    Text(
+                        "La key anterior ha sido invalidada. " +
+                                "Guarda o comparte esta nueva key ahora, " +
+                                "ya que no podrá consultarse nuevamente."
+                    )
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    Text(
+                        text = code,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.clearGeneratedCode()
+                    }
+                ) {
+                    Text("Entendido")
+                }
+            }
+        )
+    }
+
+    memberToEdit?.let { member ->
+
+        EditMemberDialog(
+            member = member,
+
+            isLoading =
+                state.updatingEmail == member.email,
+
+            error = state.updateError,
+
+            onDismiss = {
+                memberToEdit = null
+            },
+
+            onSave = { fullName, phone, newStation ->
+
+                viewModel.updateMember(
+                    email = member.email,
+                    fullName = fullName,
+                    phone = phone,
+                    station = member.station,
+                    currentStation = station,
+
+                    onSuccess = {
+                        memberToEdit = null
+                    }
+                )
+            }
+        )
+    }
+}
+
+@Composable
+fun MemberCard(
+    member: Member,
+    isResetting: Boolean,
+    canEdit: Boolean,
+    onResetCode: () -> Unit,
+    onEdit: () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = Color.White
+        ),
+        elevation = CardDefaults.cardElevation(
+            defaultElevation = 4.dp
+        ),
+        border = BorderStroke(1.dp, Color.LightGray)
+    ) {
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp)
+        ) {
+
+            Text(
+                text = member.fullName,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+
+            Spacer(modifier = Modifier.height(4.dp))
+
+            Text(
+                text = member.email,
+                fontSize = 14.sp,
+                color = Color.Gray
+            )
+
+            Spacer(modifier = Modifier.height(4.dp))
+
+            Text(
+                text = "Teléfono: ${member.phone}",
+                fontSize = 14.sp
+            )
+
+            Spacer(modifier = Modifier.height(4.dp))
+
+            Text(
+                text = member.position,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium
+            )
+
+            Spacer(modifier = Modifier.height(4.dp))
+
+            Text(
+                text = member.station,
+                fontSize = 14.sp
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            if (canEdit) {
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+
+                    Button(
+                        onClick = onResetCode,
+                        enabled = !isResetting,
+                        modifier = Modifier.weight(1f)
+                    ) {
+
+                        if (isResetting) {
+
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                strokeWidth = 2.dp,
+                                color = Color.White
+                            )
+
+                        } else {
+
+                            Text(
+                                text = "Generar nueva key",
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+
+                    Button(
+                        onClick = onEdit,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(
+                            text = "Editar miembro",
+                            fontSize = 12.sp
+                        )
                     }
                 }
             }
@@ -96,33 +293,146 @@ fun MembersScreen(
 }
 
 @Composable
-fun MemberCard(member: Member) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
-        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
-        border = BorderStroke(1.dp, Color.LightGray)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 16.dp, horizontal = 16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(
-                text = member.fullName,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.SemiBold
-            )
+fun EditMemberDialog(
+    member: Member,
+    isLoading: Boolean,
+    error: String?,
+    onDismiss: () -> Unit,
+    onSave: (
+        fullName: String,
+        phone: String,
+        station: String
+    ) -> Unit
+) {
 
-            Spacer(modifier = Modifier.height(12.dp))
-            Text(
-                text = member.code,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-
-        }
+    var fullName by remember(member) {
+        mutableStateOf(member.fullName)
     }
+
+    var phone by remember(member) {
+        mutableStateOf(member.phone)
+    }
+
+    var station by remember(member) {
+        mutableStateOf(member.station)
+    }
+
+    AlertDialog(
+        onDismissRequest = {
+            if (!isLoading) {
+                onDismiss()
+            }
+        },
+
+        title = {
+            Text(
+                text = "Editar miembro",
+                fontWeight = FontWeight.Bold
+            )
+        },
+
+        text = {
+
+            Column {
+
+                Text(
+                    text = "Correo electrónico",
+                    fontWeight = FontWeight.Medium
+                )
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                OutlinedTextField(
+                    value = member.email,
+                    onValueChange = {},
+                    enabled = false,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                OutlinedTextField(
+                    value = fullName,
+                    onValueChange = {
+                        fullName = it
+                    },
+                    label = {
+                        Text("Nombre completo")
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                OutlinedTextField(
+                    value = phone,
+                    onValueChange = {
+                        phone = it
+                    },
+                    label = {
+                        Text("Teléfono")
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                if (error != null) {
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    Text(
+                        text = error,
+                        color = MaterialTheme.colorScheme.error,
+                        fontSize = 13.sp
+                    )
+                }
+            }
+        },
+
+        dismissButton = {
+
+            TextButton(
+                onClick = onDismiss,
+                enabled = !isLoading
+            ) {
+                Text("Cancelar")
+            }
+        },
+
+        confirmButton = {
+
+            Button(
+                onClick = {
+                    onSave(
+                        fullName.trim(),
+                        phone.trim(),
+                        station.trim()
+                    )
+                },
+
+                enabled =
+                    !isLoading &&
+                            fullName.isNotBlank() &&
+                            phone.isNotBlank() &&
+                            station.isNotBlank()
+            ) {
+
+                if (isLoading) {
+
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onPrimary
+                    )
+
+                } else {
+
+                    Text("Guardar")
+                }
+            }
+        }
+    )
 }

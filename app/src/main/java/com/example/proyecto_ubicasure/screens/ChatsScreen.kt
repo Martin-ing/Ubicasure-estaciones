@@ -15,6 +15,7 @@ import androidx.navigation.NavController
 import com.example.proyecto_ubicasure.viewModels.ChatViewModel
 import com.example.proyecto_ubicasure.login.UserPreferences
 import androidx.compose.ui.platform.LocalContext
+import android.net.Uri
 
 @Composable
 fun ChatScreen(
@@ -84,7 +85,9 @@ fun ChatScreen(
                         ChatItem(
                             stationName = otherUser,
                             onClick = {
-                                navController?.navigate("messages/${chat.id}/$station")
+                                navController?.navigate(
+                                    "messages/${Uri.encode(chat.id)}/${Uri.encode(station)}/${Uri.encode(otherUser)}"
+                                )
                             }
                         )
                     }

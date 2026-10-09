@@ -1,6 +1,7 @@
 package com.example.proyecto_ubicasure.login
 
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -9,13 +10,13 @@ import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import retrofit2.http.Body
 import retrofit2.http.POST
-import androidx.lifecycle.ViewModelProvider
 
 class LoginViewModelFactory(
     private val userPrefs: UserPreferences
 ) : ViewModelProvider.Factory {
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
         if (modelClass.isAssignableFrom(LoginViewModel::class.java)) {
+            @Suppress("UNCHECKED_CAST")
             return LoginViewModel(userPrefs) as T
         }
         throw IllegalArgumentException("Unknown ViewModel class")
@@ -29,14 +30,16 @@ interface LoginApi {
 
 data class LoginResponse(
     val msg: String,
+    val token: String?,
     val miembro: Miembro?
 )
 
 data class Miembro(
     val email: String,
+    val fullName: String,
+    val phone: String = "",
     val station: String,
-    val position: String,
-    val code: String
+    val position: String
 )
 
 class LoginViewModel(private val userPrefs: UserPreferences) : ViewModel() {
@@ -55,14 +58,25 @@ class LoginViewModel(private val userPrefs: UserPreferences) : ViewModel() {
         viewModelScope.launch {
             try {
                 val response = api.login(mapOf("code" to code))
-                if (response.isSuccessful && response.body()?.miembro != null) {
-                    val miembro = response.body()!!.miembro!!
+                val body = response.body()
+                val miembro = body?.miembro
+                val token = body?.token
+
+                if (
+                    response.isSuccessful &&
+                    miembro != null &&
+                    !token.isNullOrBlank()
+                ) {
                     userPrefs.saveUser(
                         email = miembro.email,
+                        fullName = miembro.fullName,
                         station = miembro.station,
                         position = miembro.position,
-                        code = code
+                        code = code,
+                        token = token,
+                        phone = miembro.phone
                     )
+
                     _loginState.value = "success"
                 } else {
                     _loginState.value = "error"

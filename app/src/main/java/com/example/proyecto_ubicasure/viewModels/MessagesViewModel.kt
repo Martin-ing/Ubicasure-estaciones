@@ -1,5 +1,7 @@
 package com.example.proyecto_ubicasure.viewModels
 
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.firebase.firestore.FirebaseFirestore
@@ -19,6 +21,16 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
 
 
+
+
+data class ChatUserInfo(
+    val email: String = "",
+    val fullName: String = "",
+    val phone: String = "",
+    val birthDate: String = "",
+    val bloodType: String = ""
+)
+
 data class Message(
     val id: String = "",
     val sender: String = "",
@@ -36,7 +48,9 @@ interface MessagesApiService {
     suspend fun getMessagesByChat(@Path("chatId") chatId: String): List<Message>
 
     @POST("messages/")
-    suspend fun sendMessage(@Body body: MessageRequest): MessageResponse
+    suspend fun sendMessage(
+        @Body body: MessageRequest
+    ): Message
 
     @DELETE("chats/{chatId}")
     suspend fun deleteChat(@Path("chatId") chatId: String): DeleteResponse
@@ -50,7 +64,7 @@ interface MessagesApiService {
         @Part("senderName") senderName: RequestBody,
         @Part("type") type: RequestBody,
         @Part("position") position: RequestBody
-    ): MessageResponse
+    ): Message
 }
 
 data class MessageRequest(
@@ -72,7 +86,7 @@ data class DeleteResponse(
     val message: String
 )
 
-class MessagesViewModel : ViewModel() {
+class MessagesViewModel(application: Application) : AndroidViewModel(application) {
 
     private val retrofit = Retrofit.Builder()
         .baseUrl("https://ubicasure-back-402661808663.us-central1.run.app/")
@@ -91,6 +105,25 @@ class MessagesViewModel : ViewModel() {
 
     private val _errorMsg = MutableStateFlow<String?>(null)
     val errorMsg: StateFlow<String?> = _errorMsg
+
+    private val _userInfo = MutableStateFlow<ChatUserInfo?>(null)
+    val userInfo: StateFlow<ChatUserInfo?> = _userInfo
+
+    private val _isUserInfoLoading = MutableStateFlow(false)
+    val isUserInfoLoading: StateFlow<Boolean> = _isUserInfoLoading
+
+    private val _userInfoError = MutableStateFlow<String?>(null)
+    val userInfoError: StateFlow<String?> = _userInfoError
+
+
+    fun loadUserInfo(email: String) {
+        // No hay una consulta de perfiles autorizada para miembros en el backend actual.
+        // getByEmail requiere el token Firebase del propio usuario, no el JWT de estación.
+        _userInfo.value = null
+        _isUserInfoLoading.value = false
+        _userInfoError.value = if (email.isBlank()) "No se pudo identificar al usuario de este chat."
+            else "La consulta del perfil de este usuario no está disponible para estaciones."
+    }
 
     fun loadMessages(chatId: String) {
         _isLoading.value = true
@@ -126,16 +159,23 @@ class MessagesViewModel : ViewModel() {
     fun sendMessage(
         chatId: String,
         sender: String,
-        nombreDelUsuario: String,
+        senderName: String,
         text: String,
         onSuccess: () -> Unit,
         onError: (String) -> Unit
     ) {
         viewModelScope.launch {
             try {
-                val request = MessageRequest(chatId = chatId, sender = sender, senderName = nombreDelUsuario, data = text)
-                val response = api.sendMessage(request)
-                if (response.success) onSuccess() else onError(response.message)
+                val request = MessageRequest(
+                    chatId = chatId,
+                    sender = sender,
+                    senderName = senderName,
+                    data = text
+                )
+
+                api.sendMessage(request)
+                onSuccess()
+
             } catch (e: Exception) {
                 onError(e.message ?: "Error al enviar mensaje")
             }
@@ -176,7 +216,7 @@ class MessagesViewModel : ViewModel() {
                 val positionBody = "right".toRequestBody("text/plain".toMediaTypeOrNull())
                 val senderNameBody = senderName.toRequestBody("text/plain".toMediaTypeOrNull())
 
-                val response = api.sendImageMessage(
+                api.sendImageMessage(
                     multipartImage,
                     chatIdBody,
                     senderBody,
@@ -185,11 +225,7 @@ class MessagesViewModel : ViewModel() {
                     positionBody
                 )
 
-                if (response.success) {
-                    onSuccess()
-                } else {
-                    onError(response.message)
-                }
+                onSuccess()
 
             } catch (e: Exception) {
                 onError(e.message ?: "Error al enviar imagen")

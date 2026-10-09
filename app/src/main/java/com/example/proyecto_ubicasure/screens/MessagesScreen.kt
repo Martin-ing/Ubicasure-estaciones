@@ -31,19 +31,25 @@ import coil.compose.rememberAsyncImagePainter
 import androidx.compose.material3.AlertDialog
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.Send
 import java.io.File
+import com.example.proyecto_ubicasure.login.UserPreferences
+import androidx.compose.ui.text.font.FontWeight
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MessagesScreen(
     chatId: String,
     usuario: String,
+    userEmail: String,
     onBack: () -> Unit,
     viewModel: MessagesViewModel = viewModel()
 ) {
     var messageText by remember { mutableStateOf("") }
     var selectedImageUri by remember { mutableStateOf<Uri?>(null) }
     var showPreview by remember { mutableStateOf(false) }
+    var showUserInfo by remember { mutableStateOf(false) }
 
     val pickImage = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -55,6 +61,8 @@ fun MessagesScreen(
     }
 
     val context = LocalContext.current
+    val userPrefs = remember { UserPreferences(context) }
+    val senderName by userPrefs.fullName.collectAsState(initial = "")
 
     fun uriToFile(uri: Uri): File {
         val inputStream = context.contentResolver.openInputStream(uri)
@@ -68,6 +76,9 @@ fun MessagesScreen(
     val messages by viewModel.messages.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
     val errorMsg by viewModel.errorMsg.collectAsState()
+    val userInfo by viewModel.userInfo.collectAsState()
+    val isUserInfoLoading by viewModel.isUserInfoLoading.collectAsState()
+    val userInfoError by viewModel.userInfoError.collectAsState()
 
     LaunchedEffect(chatId) {
         viewModel.loadMessages(chatId)
@@ -92,6 +103,20 @@ fun MessagesScreen(
                     tint = MaterialTheme.colorScheme.onBackground
                 )
             }
+
+            TextButton(
+                onClick = {
+                    showUserInfo = true
+                    viewModel.loadUserInfo(userEmail)
+                }
+            ) {
+                Text(
+                    text = "Ver información",
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+
             IconButton(onClick = {
                 viewModel.deleteChat(
                     chatId,
@@ -171,58 +196,82 @@ fun MessagesScreen(
             TextField(
                 value = messageText,
                 onValueChange = { messageText = it },
-                placeholder = { Text("Escribe un mensaje...") },
+
+                placeholder = {
+                    Text("Escribe un mensaje...")
+                },
+
                 modifier = Modifier
                     .weight(1f)
-                    .height(56.dp),
-                singleLine = true,
+                    .heightIn(
+                        min = 56.dp,
+                        max = 180.dp
+                    ),
+
+                singleLine = false,
+                minLines = 1,
+                maxLines = 6,
+
+                shape = RoundedCornerShape(28.dp),
+
+                trailingIcon = {
+                    IconButton(
+                        onClick = {
+                            pickImage.launch("image/*")
+                        }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.PhotoCamera,
+                            contentDescription = "Seleccionar imagen"
+                        )
+                    }
+                },
+
                 keyboardOptions = KeyboardOptions.Default.copy(
                     imeAction = ImeAction.Send
                 ),
+
                 keyboardActions = KeyboardActions(
                     onSend = {
                         if (messageText.isNotBlank()) {
                             viewModel.sendMessage(
                                 chatId = chatId,
                                 sender = usuario,
-                                nombreDelUsuario = usuario,
                                 text = messageText,
+                                senderName = senderName,
                                 onSuccess = {},
                                 onError = {}
                             )
+
                             messageText = ""
                         }
                     }
                 )
             )
             Spacer(modifier = Modifier.width(8.dp))
-            Button(
-                onClick = { pickImage.launch("image/*") },
-                modifier = Modifier.height(56.dp),
-                shape = MaterialTheme.shapes.small
-            ) {
-                Text("📷")
-            }
 
-            Spacer(modifier = Modifier.width(8.dp))
-            Button(
+            FilledIconButton(
                 onClick = {
                     if (messageText.isNotBlank()) {
                         viewModel.sendMessage(
                             chatId = chatId,
                             sender = usuario,
-                            nombreDelUsuario = usuario,
                             text = messageText,
+                            senderName = senderName,
                             onSuccess = {},
                             onError = {}
                         )
+
                         messageText = ""
                     }
                 },
-                modifier = Modifier.height(56.dp),
-                shape = MaterialTheme.shapes.small
+                modifier = Modifier.size(48.dp)
             ) {
-                Text(text = "Enviar", fontSize = 16.sp)
+                Icon(
+                    imageVector = Icons.Filled.Send,
+                    contentDescription = "Enviar mensaje",
+                    modifier = Modifier.size(22.dp)
+                )
             }
         }
         if (showPreview && selectedImageUri != null) {
@@ -235,7 +284,7 @@ fun MessagesScreen(
                             viewModel.sendImage(
                                 chatId = chatId,
                                 sender = usuario,
-                                senderName = usuario,
+                                senderName = senderName,
                                 imageFile = file,
                                 onSuccess = { showPreview = false },
                                 onError = { showPreview = false }
@@ -262,14 +311,98 @@ fun MessagesScreen(
                 }
             )
         }
+
+        if (showUserInfo) {
+            AlertDialog(
+                onDismissRequest = { showUserInfo = false },
+                title = {
+                    Text(
+                        text = "Información del usuario",
+                        fontWeight = FontWeight.Bold
+                    )
+                },
+                text = {
+                    when {
+                        isUserInfoLoading -> {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(24.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                CircularProgressIndicator()
+                            }
+                        }
+
+                        userInfoError != null -> {
+                            Text(
+                                text = userInfoError ?: "Error al cargar la información.",
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+
+                        userInfo != null -> {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                UserInfoRow("Nombre", userInfo!!.fullName)
+                                UserInfoRow("Correo", userInfo!!.email)
+                                UserInfoRow("Teléfono", userInfo!!.phone)
+                                UserInfoRow(
+                                    "Fecha de nacimiento",
+                                    userInfo!!.birthDate.substringBefore("T")
+                                )
+                                UserInfoRow("Tipo de sangre", userInfo!!.bloodType)
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showUserInfo = false }) {
+                        Text("Cerrar")
+                    }
+                }
+            )
+        }
     }
 }
 
 @Composable
-private fun MessageBubble(message: Message, isMine: Boolean) {
-    val bubbleColor = if (isMine) Color(0xFF424242) else Color(0xFFE0E0E0)
-    val textColor = if (isMine) Color.White else Color.Black
-    val alignment = if (isMine) Alignment.End else Alignment.Start
+private fun UserInfoRow(
+    label: String,
+    value: String
+) {
+    Column {
+        Text(
+            text = label,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 13.sp,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+        )
+        Text(
+            text = value.ifBlank { "No disponible" },
+            fontSize = 16.sp,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+    }
+}
+
+@Composable
+private fun MessageBubble(
+    message: Message,
+    isMine: Boolean
+) {
+    val bubbleColor =
+        if (isMine) Color(0xFF424242)
+        else Color(0xFFE0E0E0)
+
+    val textColor =
+        if (isMine) Color.White
+        else Color.Black
+
+    val alignment =
+        if (isMine) Alignment.End
+        else Alignment.Start
 
     Column(
         modifier = Modifier
@@ -280,27 +413,39 @@ private fun MessageBubble(message: Message, isMine: Boolean) {
         Column(
             modifier = Modifier
                 .wrapContentWidth()
-                .background(bubbleColor, shape = RoundedCornerShape(8.dp))
+                .background(
+                    bubbleColor,
+                    shape = RoundedCornerShape(8.dp)
+                )
                 .padding(8.dp)
         ) {
 
             Text(
                 text = message.senderName,
-                color = textColor.copy(alpha = 0.7f),
-                style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp)
+                color = textColor.copy(alpha = 0.8f),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold
             )
+
             Spacer(modifier = Modifier.height(4.dp))
+
             if (message.type == "Imagen") {
+
                 Image(
                     painter = rememberAsyncImagePainter(message.data),
                     contentDescription = "Imagen enviada",
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 100.dp, max = 250.dp)
+                        .heightIn(
+                            min = 100.dp,
+                            max = 250.dp
+                        )
                         .clip(RoundedCornerShape(8.dp)),
                     contentScale = ContentScale.Crop
                 )
+
             } else {
+
                 Text(
                     text = message.data,
                     color = textColor,
@@ -309,10 +454,11 @@ private fun MessageBubble(message: Message, isMine: Boolean) {
             }
 
             Spacer(modifier = Modifier.height(4.dp))
+
             Text(
                 text = message.timestamp,
                 color = textColor.copy(alpha = 0.7f),
-                style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp)
+                fontSize = 10.sp
             )
         }
     }

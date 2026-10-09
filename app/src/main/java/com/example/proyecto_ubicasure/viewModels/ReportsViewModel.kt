@@ -1,16 +1,18 @@
 package com.example.proyecto_ubicasure.viewModels
 
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.proyecto_ubicasure.login.UserPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import retrofit2.HttpException
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
-import androidx.lifecycle.ViewModelProvider
 import retrofit2.http.GET
+import retrofit2.http.Header
 import retrofit2.http.Query
 
 data class Report(
@@ -24,7 +26,10 @@ data class Report(
 
 interface ReportsApi {
     @GET("getByStation")
-    suspend fun getReportsByStation(@Query("stationName") stationName: String): List<Report>
+    suspend fun getReportsByStation(
+        @Header("Authorization") authorization: String,
+        @Query("stationName") stationName: String
+    ): List<Report>
 }
 
 class ReportsViewModelFactory(
@@ -62,9 +67,21 @@ class ReportsViewModel(private val userPrefs: UserPreferences) : ViewModel() {
             _isLoading.value = true
             try {
                 val stationName = userPrefs.station.first()
-                val response = api.getReportsByStation(stationName)
+                val authorization = userPrefs.getAuthorizationHeader()
+
+                val response = api.getReportsByStation(
+                    authorization = authorization,
+                    stationName = stationName
+                )
+
                 _reports.value = response
                 _error.value = null
+            } catch (e: HttpException) {
+                _error.value = when (e.code()) {
+                    401 -> "La sesión ha expirado o el token no es válido."
+                    403 -> "No tienes permiso para consultar los reportes."
+                    else -> "Error al obtener los reportes: ${e.message()}"
+                }
             } catch (e: Exception) {
                 _error.value = "Error al obtener los reportes: ${e.message}"
             } finally {
