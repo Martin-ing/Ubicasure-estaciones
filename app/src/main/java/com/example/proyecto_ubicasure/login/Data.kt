@@ -7,6 +7,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import com.example.proyecto_ubicasure.tracking.LocationSharingManager
 
 private val Context.dataStore by preferencesDataStore(name = "user_prefs")
 
@@ -92,6 +93,7 @@ class UserPreferences(private val context: Context) {
     }
 
     suspend fun clearUser() {
+        LocationSharingManager.stop(context.applicationContext)
         context.dataStore.edit { prefs ->
             prefs.clear()
         }

@@ -74,7 +74,8 @@ fun AlertDetailsDialog(
     actionsViewModel: AlertActionsViewModel,
     onDismiss: () -> Unit,
     onAttendanceUpdated: (List<String>) -> Unit,
-    onStartChat: () -> Unit
+    onStartChat: () -> Unit,
+    onShareLocation: (() -> Unit)? = null
 ) {
     val state by actionsViewModel.state.collectAsState()
     val context = LocalContext.current
@@ -112,6 +113,10 @@ fun AlertDetailsDialog(
                     enabled = alert.alertId != null && station.isNotBlank() && !alreadyAttending && !state.attending && state.analyzingUrl == null,
                     modifier = Modifier.fillMaxWidth()
                 ) { Text(when { state.attending -> "Registrando…"; alreadyAttending -> "Tu estación está atendiendo"; else -> "Atender alerta" }) }
+                if (alreadyAttending && alert.alertId != null && onShareLocation != null) {
+                    OutlinedButton(onClick = onShareLocation, modifier = Modifier.fillMaxWidth(),
+                        enabled = !state.attending && state.analyzingUrl == null) { Text("Compartir mi ubicación") }
+                }
                 OutlinedButton(onClick = onStartChat, modifier = Modifier.fillMaxWidth()) { Text("Iniciar chat") }
             }
         },

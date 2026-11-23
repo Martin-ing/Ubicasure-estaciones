@@ -19,12 +19,14 @@ import com.example.proyecto_ubicasure.nav.AppNavigation
 import com.example.proyecto_ubicasure.notifications.AlertDestination
 import com.example.proyecto_ubicasure.notifications.AlertNotifications
 import com.example.proyecto_ubicasure.notifications.PushRegistration
+import com.example.proyecto_ubicasure.tracking.LocationSharingManager
 import kotlinx.coroutines.flow.MutableStateFlow
 
 class MainActivity : ComponentActivity() {
     private val notificationTarget = MutableStateFlow<AlertDestination?>(null)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        LocationSharingManager.initialize(this)
         AlertNotifications.createChannel(this)
         notificationTarget.value = AlertDestination.fromIntent(intent)
         setContent {

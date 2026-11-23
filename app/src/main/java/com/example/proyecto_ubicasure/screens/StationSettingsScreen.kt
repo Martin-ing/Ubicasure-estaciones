@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.example.proyecto_ubicasure.login.UserPreferences
 import com.example.proyecto_ubicasure.notifications.PushRegistration
+import com.example.proyecto_ubicasure.tracking.LocationSharingManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -62,6 +63,7 @@ fun StationSettingsScreen(navController: NavController) {
             text = { Text("¿Estás seguro de que quieres cerrar sesión?") },
             confirmButton = {
                 TextButton(enabled = !loggingOut, onClick = {
+                    LocationSharingManager.stop(context.applicationContext)
                     loggingOut = true
                     scope.launch {
                         try {

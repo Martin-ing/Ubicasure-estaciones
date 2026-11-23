@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,6 +36,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import com.example.proyecto_ubicasure.login.UserPreferences
 import com.example.proyecto_ubicasure.R
+import com.example.proyecto_ubicasure.tracking.TrackingTarget
+import com.example.proyecto_ubicasure.tracking.LocationSharingManager
 import com.example.proyecto_ubicasure.viewModels.*
 import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.model.BitmapDescriptor
@@ -61,6 +64,7 @@ fun MapScreen(
     val alerts by mapViewModel.alerts.collectAsState()
     val loading by mapViewModel.loading.collectAsState()
     val error by mapViewModel.error.collectAsState()
+    val trackingState by LocationSharingManager.state.collectAsState()
     val notificationCenter = remember(initialLatitude, initialLongitude) {
         if (initialLatitude != null && initialLongitude != null) LatLng(initialLatitude, initialLongitude) else null
     }
@@ -80,6 +84,8 @@ fun MapScreen(
     var openedNotification by remember(initialAlertId) { mutableStateOf(false) }
     var showLegend by remember { mutableStateOf(false) }
     var chatError by remember { mutableStateOf<String?>(null) }
+    var offerAlertId by rememberSaveable { mutableStateOf<String?>(null) }
+    var offerUserEmail by rememberSaveable { mutableStateOf("") }
 
     RefreshAlertsWhenVisible {
         hasPermission = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
@@ -131,7 +137,7 @@ fun MapScreen(
                     IconButton(onClick = { showLegend = true }) { Icon(Icons.Default.Info, "Iconos del mapa") }
                 }
             }
-            Column(Modifier.align(Alignment.TopEnd).padding(top = 16.dp, end = 16.dp, bottom = 128.dp)
+            Column(Modifier.align(Alignment.TopEnd).padding(top = 16.dp, end = 16.dp, bottom = if (trackingState.target != null) 280.dp else 128.dp)
                 .fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 CircularIconButton(Icons.Default.ArrowBack, "Volver") { navController.popBackStack() }
                 CircularIconButton(Icons.Default.Settings, "Configuración") { navController.navigate("settings") }
@@ -151,17 +157,24 @@ fun MapScreen(
             }
             if (loading) CircularProgressIndicator(Modifier.align(Alignment.TopCenter).padding(top = 18.dp).size(28.dp))
             val status = chatError ?: error ?: if (searchCenter == null) "Activa la ubicación para cargar las alertas cercanas." else null
-            status?.let {
-                Surface(Modifier.align(Alignment.BottomCenter).padding(16.dp), color = MaterialTheme.colorScheme.errorContainer, shape = RoundedCornerShape(8.dp)) {
-                    Column(Modifier.padding(12.dp)) {
-                        Text(it)
-                        TextButton(onClick = {
-                            chatError = null
-                            if (!hasPermission && searchCenter == null) launcher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
-                            else mapViewModel.loadAlerts(searchCenter)
-                        }) { Text("Reintentar") }
+            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                status?.let {
+                    Surface(color = MaterialTheme.colorScheme.errorContainer, shape = RoundedCornerShape(8.dp)) {
+                        Column(Modifier.padding(12.dp)) {
+                            Text(it)
+                            TextButton(onClick = {
+                                chatError = null
+                                if (!hasPermission && searchCenter == null) launcher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+                                else mapViewModel.loadAlerts(searchCenter)
+                            }) { Text("Reintentar") }
+                        }
                     }
                 }
+                TrackingControls(
+                    offeredAlert = offerAlertId?.let { TrackingTarget(it, offerUserEmail) },
+                    onOfferHandled = { offerAlertId = null },
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
     }
@@ -186,7 +199,17 @@ fun MapScreen(
         val fresh = alerts.flatMap { it.alerts }.firstOrNull { original.alertId != null && it.alertId == original.alertId } ?: original
         AlertDetailsDialog(fresh, station, actionsViewModel,
             onDismiss = { selectedAlert = null; actionsViewModel.clear() },
-            onAttendanceUpdated = { mapViewModel.updateAttendance(fresh.alertId, it); selectedAlert = fresh.copy(attendingStations = it) },
+            onAttendanceUpdated = {
+                mapViewModel.updateAttendance(fresh.alertId, it)
+                selectedAlert = null
+                offerUserEmail = fresh.email
+                offerAlertId = fresh.alertId
+            },
+            onShareLocation = {
+                selectedAlert = null
+                offerUserEmail = fresh.email
+                offerAlertId = fresh.alertId
+            },
             onStartChat = {
                 mapViewModel.createChat(station, fresh.email, navController,
                     onSuccess = { selectedAlert = null; actionsViewModel.clear() }, onError = { chatError = it; selectedAlert = null })
