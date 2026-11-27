@@ -1,10 +1,13 @@
 package com.example.proyecto_ubicasure.viewModels
 
+import com.example.proyecto_ubicasure.network.StationBackend
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.proyecto_ubicasure.login.UserPreferences
 import com.example.proyecto_ubicasure.network.normalizeGuatemalaPhone
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -28,8 +31,7 @@ data class RegisterMemberRequest(
     val email: String,
     val fullName: String,
     val phone: String,
-    val position: String,
-    val station: String
+    val position: String
 )
 
 data class RegisterMemberResponse(
@@ -42,14 +44,15 @@ data class MemberResponse(
     val fullName: String,
     val phone: String,
     val position: String,
-    val station: String
+    val station: String,
+    val stationId: Long
 )
 
 interface MembersApi {
-    @GET("members/getByStation/{station}")
+    @GET("members/getByStation/{stationId}")
     suspend fun getMembersByStation(
         @Header("Authorization") authorization: String,
-        @Path("station") station: String
+        @Path("stationId") stationId: Long
     ): List<MemberResponse>
 
     @POST("members")
@@ -69,7 +72,8 @@ class RegisterMemberViewModel(context: Context) : ViewModel() {
     val state: StateFlow<RegisterMemberState> = _state
 
     private val retrofit = Retrofit.Builder()
-        .baseUrl("https://ubicasure-back-402661808663.us-central1.run.app/")
+        .client(StationBackend.client)
+        .baseUrl(StationBackend.BASE_URL)
         .addConverterFactory(GsonConverterFactory.create())
         .build()
 
@@ -107,7 +111,7 @@ class RegisterMemberViewModel(context: Context) : ViewModel() {
 
                 val members = membersApi.getMembersByStation(
                     authorization = authorization,
-                    station = _station.value
+                    stationId = userPrefs.session.first().stationId
                 )
 
                 val exists = members.any {
@@ -125,8 +129,7 @@ class RegisterMemberViewModel(context: Context) : ViewModel() {
                     email = email.trim(),
                     fullName = fullName.trim(),
                     phone = normalizedPhone,
-                    position = "Miembro",
-                    station = _station.value
+                    position = "Miembro"
                 )
 
                 val response = membersApi.registerMember(
@@ -142,12 +145,13 @@ class RegisterMemberViewModel(context: Context) : ViewModel() {
                 _state.value = RegisterMemberState(
                     errorMessage = when (e.code()) {
                         401 -> "La sesión ha expirado o el token no es válido."
-                        403 -> "Solo un jefe de estación puede registrar nuevos miembros."
+                        403 -> "No tienes permiso para registrar este miembro."
+                        503 -> "No se pudo verificar tu estación. Vuelve a intentarlo."
                         409 -> "El correo ya está en uso por otro miembro."
                         else -> "Error ${e.code()}: ${e.message()}"
                     }
                 )
-            } catch (e: Exception) {
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 _state.value = RegisterMemberState(
                     errorMessage = "Error: ${e.message}"
                 )

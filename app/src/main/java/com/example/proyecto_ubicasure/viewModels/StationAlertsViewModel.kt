@@ -27,8 +27,8 @@ class StationAlertsViewModel(application: Application) : AndroidViewModel(applic
             _state.value = _state.value.copy(loading = true, error = null)
             try {
                 val session = prefs.session.first()
-                check(session.isSignedIn && session.station.isNotBlank()) { "Vuelve a iniciar sesión para consultar tu estación." }
-                val response = StationBackend.api.stationAlerts("Bearer ${session.token}", session.station)
+                check(session.isSignedIn) { "Vuelve a iniciar sesión para consultar tu estación." }
+                val response = StationBackend.api.stationAlerts("Bearer ${session.token}", session.stationId)
                 if (!response.isSuccessful) error(responseError(response))
                 val body = response.body() ?: error("El servidor no devolvió las alertas.")
                 _state.value = StationAlertsState(alerts = parseAlertClusters(body).flatMap { it.alerts })

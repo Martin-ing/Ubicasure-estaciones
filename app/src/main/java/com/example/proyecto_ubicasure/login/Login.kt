@@ -59,15 +59,15 @@ fun LoginScreen(navController: NavController) {
                 onClick = {
                     scope.launch { loginViewModel.login(code) }
                 },
-                enabled = code.length == 6
+                enabled = code.length == 6 && loginState != "loading"
             ) {
-                Text("Ingresar")
+                Text(if (loginState == "loading") "Ingresando..." else "Ingresar")
             }
 
-            if (loginState == "error") {
+            if (loginState == "error" || loginState == "missing_station") {
                 Spacer(modifier = Modifier.height(16.dp))
                 Text(
-                    text = "Código inválido o error de conexión.",
+                    text = if (loginState == "missing_station") "No se pudo identificar tu estación. Contacta al administrador." else "Código inválido o error de conexión.",
                     color = MaterialTheme.colorScheme.error
                 )
             }

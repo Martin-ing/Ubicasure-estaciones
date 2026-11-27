@@ -93,7 +93,7 @@ fun TrackingControls(
                         TrackingPhase.CONNECTION_LOST -> "Conexión perdida"
                         else -> "Transmisión finalizada"
                     }, fontWeight = FontWeight.Bold)
-                    Text("Alerta #${state.target?.alertId}${state.target?.userEmail?.takeIf(String::isNotBlank)?.let { " · $it" }.orEmpty()}",
+                    Text(state.target?.userEmail?.takeIf(String::isNotBlank)?.let { "Usuario: $it" } ?: "Seguimiento de alerta",
                         style = MaterialTheme.typography.bodySmall)
                     state.message?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
                     if (state.phase == TrackingPhase.SHARING) state.lastUpdateAt?.let {
@@ -142,9 +142,10 @@ fun TrackingControls(
             onDismissRequest = onOfferHandled,
             title = { Text("Compartir ubicación") },
             text = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Tu estación está atendiendo la alerta #${target.alertId}. ¿Deseas compartir tu ubicación en tiempo real con el usuario que la envió?")
+                Text("Tu estación está atendiendo esta alerta. ¿Deseas compartir tu ubicación en tiempo real con el usuario que la envió?")
+                target.userEmail.takeIf(String::isNotBlank)?.let { Text("Usuario: $it") }
                 Text("Se enviará cada 5 segundos, incluso al salir del mapa. Puedes detenerla cuando llegues a tu destino.")
-                if (switching) Text("Ya compartes tu ubicación para la alerta #${state.target?.alertId}. Si continúas, se cerrará esa transmisión para iniciar esta.")
+                if (switching) Text("Ya compartes tu ubicación para otra alerta. Si continúas, se cerrará esa transmisión para iniciar esta.")
             } },
             confirmButton = { TextButton(onClick = { onOfferHandled(); requestStart(target) }) { Text("Sí, compartir") } },
             dismissButton = { TextButton(onClick = onOfferHandled) { Text("Ahora no") } }

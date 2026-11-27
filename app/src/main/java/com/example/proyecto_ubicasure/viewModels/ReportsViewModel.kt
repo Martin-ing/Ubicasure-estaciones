@@ -1,9 +1,11 @@
 package com.example.proyecto_ubicasure.viewModels
 
+import com.example.proyecto_ubicasure.network.StationBackend
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.proyecto_ubicasure.login.UserPreferences
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
@@ -18,7 +20,8 @@ import retrofit2.http.Query
 data class Report(
     val reportId: Int,
     val stationName: String,
-    val memberCode: String,
+    val stationId: Long,
+    val memberEmail: String,
     val userEmail: String,
     val content: String,
     val createdAt: String
@@ -27,8 +30,7 @@ data class Report(
 interface ReportsApi {
     @GET("getByStation")
     suspend fun getReportsByStation(
-        @Header("Authorization") authorization: String,
-        @Query("stationName") stationName: String
+        @Header("Authorization") authorization: String
     ): List<Report>
 }
 
@@ -47,7 +49,8 @@ class ReportsViewModelFactory(
 class ReportsViewModel(private val userPrefs: UserPreferences) : ViewModel() {
 
     private val retrofit = Retrofit.Builder()
-        .baseUrl("https://ubicasure-back-402661808663.us-central1.run.app/reports/")
+        .client(StationBackend.client)
+        .baseUrl(StationBackend.BASE_URL + "reports/")
         .addConverterFactory(GsonConverterFactory.create())
         .build()
 
@@ -66,12 +69,10 @@ class ReportsViewModel(private val userPrefs: UserPreferences) : ViewModel() {
         viewModelScope.launch {
             _isLoading.value = true
             try {
-                val stationName = userPrefs.station.first()
                 val authorization = userPrefs.getAuthorizationHeader()
 
                 val response = api.getReportsByStation(
-                    authorization = authorization,
-                    stationName = stationName
+                    authorization = authorization
                 )
 
                 _reports.value = response
@@ -82,7 +83,7 @@ class ReportsViewModel(private val userPrefs: UserPreferences) : ViewModel() {
                     403 -> "No tienes permiso para consultar los reportes."
                     else -> "Error al obtener los reportes: ${e.message()}"
                 }
-            } catch (e: Exception) {
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 _error.value = "Error al obtener los reportes: ${e.message}"
             } finally {
                 _isLoading.value = false

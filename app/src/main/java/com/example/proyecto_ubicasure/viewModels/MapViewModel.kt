@@ -1,6 +1,7 @@
 package com.example.proyecto_ubicasure.viewModels
 
-import androidx.lifecycle.ViewModel
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.NavController
 import com.example.proyecto_ubicasure.network.StationBackend
@@ -11,6 +12,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import com.example.proyecto_ubicasure.login.UserPreferences
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -25,12 +28,14 @@ interface ChatApi {
     @POST("chats/")
     suspend fun createChat(@Body body: ChatRequest): ChatResponse
 }
-data class ChatRequest(val sender: String, val receiver: String)
-data class ChatResponse(val users: List<String>)
+data class ChatRequest(val sender: String, val stationId: Long)
+data class ChatResponse(val id: String, val users: List<String>, val stationId: Long)
 
-class MapViewModel : ViewModel() {
-    private val client = OkHttpClient()
+class MapViewModel(application: Application) : AndroidViewModel(application) {
+    private val prefs = UserPreferences(application)
+    private val client = StationBackend.client
     private val chatApi = Retrofit.Builder().baseUrl(StationBackend.BASE_URL)
+        .client(StationBackend.client)
         .addConverterFactory(GsonConverterFactory.create()).build().create(ChatApi::class.java)
     private val _alerts = MutableStateFlow<List<AlertCluster>>(emptyList())
     val alerts: StateFlow<List<AlertCluster>> = _alerts
@@ -42,20 +47,23 @@ class MapViewModel : ViewModel() {
     private var loadCenter: LatLng? = null
     private var loadGeneration = 0
 
-    fun createChat(sender: String, receiver: String, navController: NavController, onSuccess: () -> Unit, onError: (String) -> Unit) {
-        if (sender.isBlank()) { onError("No se pudo identificar tu estación. Vuelve a iniciar sesión."); return }
+    fun createChat(station: String, userEmail: String, navController: NavController, onSuccess: () -> Unit, onError: (String) -> Unit) {
+        if (station.isBlank() || userEmail.isBlank()) { onError("No se pudo identificar el chat. Vuelve a iniciar sesión."); return }
         viewModelScope.launch {
             try {
-                if (!getChatIfExists(sender, receiver)) chatApi.createChat(ChatRequest(sender, receiver))
+                val session = prefs.session.first()
+                check(session.isSignedIn) { "Vuelve a iniciar sesión para actualizar tu estación." }
+                if (!getChatIfExists(userEmail, station, session.stationId)) chatApi.createChat(ChatRequest(userEmail, session.stationId))
                 onSuccess()
                 navController.navigate("chat")
             } catch (e: CancellationException) { throw e } catch (e: Exception) { onError(e.message ?: "No se pudo crear el chat.") }
         }
     }
 
-    suspend fun getChatIfExists(user1: String, user2: String): Boolean = withContext(Dispatchers.IO) {
+    suspend fun getChatIfExists(user1: String, user2: String, stationId: Long): Boolean = withContext(Dispatchers.IO) {
         val url = StationBackend.BASE_URL.toHttpUrl().newBuilder()
-            .addPathSegments("chats/getByBothUsers").addPathSegment(user1).addPathSegment(user2).build()
+            .addPathSegments("chats/getByBothUsers").addPathSegment(user1).addPathSegment(user2)
+            .addQueryParameter("stationId", stationId.toString()).build()
         client.newCall(Request.Builder().url(url).get().build()).execute().use { response ->
             when (response.code) {
                 200 -> true
@@ -75,7 +83,9 @@ class MapViewModel : ViewModel() {
             _loading.value = true
             _error.value = null
             try {
-                val response = StationBackend.api.nearbyAlerts(currentLocation.latitude, currentLocation.longitude)
+                val session = prefs.session.first()
+                check(session.isSignedIn) { "Vuelve a iniciar sesión para actualizar tu estación." }
+                val response = StationBackend.api.nearbyAlerts("Bearer ${session.token}", currentLocation.latitude, currentLocation.longitude, session.stationId)
                 if (!response.isSuccessful) kotlin.error(responseError(response))
                 val body = response.body() ?: kotlin.error("El servidor no devolvió las alertas.")
                 _alerts.value = parseAlertClusters(body)

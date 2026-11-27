@@ -69,6 +69,7 @@ class LocationSharingService : Service() {
     private var finishing = false
     private var opening = false
     private var authorizedHeader: String? = null
+    private var authorizedStationId: Long? = null
     private var latestLocation: Location? = null
     private var trackingId: String? = null
     private var sequence = 0L
@@ -122,14 +123,14 @@ class LocationSharingService : Service() {
                     check(session.isSignedIn) { "Vuelve a iniciar sesión para compartir tu ubicación." }
                     if (!isCurrent(currentGeneration)) return@launch
                     authorizedHeader = "Bearer ${session.token}"
+                    authorizedStationId = session.stationId
                     startLocationUpdates(currentGeneration)
                     prefs.session.collect { current ->
-                        if (isCurrent(currentGeneration) && (!current.isSignedIn || current.email != session.email || current.token != session.token)) {
+                        if (isCurrent(currentGeneration) && (!current.isSignedIn || current.email != session.email || current.token != session.token || current.stationId != session.stationId)) {
                             finish(TrackingPhase.ENDED, "La sesión cambió. Vuelve a iniciar sesión antes de compartir.")
                         }
                     }
-                } catch (e: CancellationException) { throw e }
-                catch (e: Exception) { if (isCurrent(currentGeneration)) finish(TrackingPhase.CONNECTION_LOST, e.message ?: "No se pudo iniciar la transmisión.") }
+                } catch (e: CancellationException) { throw e } catch (e: Exception) { if (isCurrent(currentGeneration)) finish(TrackingPhase.CONNECTION_LOST, e.message ?: "No se pudo iniciar la transmisión.") }
             }
             handler.post(tick)
         } catch (_: Exception) {
@@ -204,9 +205,11 @@ class LocationSharingService : Service() {
                     val code = response?.code
                     val phase = if (code == 404) TrackingPhase.ENDED else TrackingPhase.CONNECTION_LOST
                     val message = when (code) {
-                        401, 403 -> "La sesión no es válida o tu estación no está atendiendo esta alerta. Revisa tu sesión."
+                        401 -> "La sesión no es válida. Vuelve a iniciar sesión."
+                        403 -> "No tienes permiso o tu estación no está atendiendo esta alerta."
                         404 -> "La alerta o el seguimiento ya no están disponibles."
                         409 -> "La alerta está inactiva o aún existe una conexión anterior. Espera unos segundos y vuelve a intentar."
+                        503 -> "No se pudo verificar tu estación. Vuelve a intentarlo en un momento."
                         else -> "Conexión perdida. Revisa tu conexión y vuelve a transmitir."
                     }
                     finish(phase, message)
@@ -222,7 +225,7 @@ class LocationSharingService : Service() {
         }
         when (event.type) {
             "tracking.ready" -> {
-                if (event.role != "publisher" || event.trackingId.isNullOrBlank()) {
+                if (event.role != "publisher" || event.trackingId.isNullOrBlank() || event.stationId != authorizedStationId) {
                     finish(TrackingPhase.CONNECTION_LOST, "El servidor no confirmó la transmisión.")
                     return
                 }
@@ -330,6 +333,7 @@ class LocationSharingService : Service() {
         lastAckElapsed = 0
         lastCaptureTime = 0
         authorizedHeader = null
+        authorizedStationId = null
     }
 
     private fun notification(text: String, ongoing: Boolean): Notification {
@@ -341,7 +345,7 @@ class LocationSharingService : Service() {
         val openPending = PendingIntent.getActivity(this, 7302, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val builder = NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_menu_mylocation)
-            .setContentTitle(destination?.let { "Ubicación de la alerta #${it.alertId}" } ?: "Ubicación compartida")
+            .setContentTitle("Ubicación compartida")
             .setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setContentIntent(openPending).setOngoing(ongoing).setOnlyAlertOnce(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE).setPriority(NotificationCompat.PRIORITY_LOW)

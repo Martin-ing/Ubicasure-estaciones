@@ -36,7 +36,6 @@ fun HomeScreen(
     val currentLocation by locationViewModel.currentLocation.collectAsState()
     val alertCount by homeViewModel.alertCount.collectAsState()
     val alertError by homeViewModel.error.collectAsState()
-    val levelCounts by homeViewModel.levelCounts.collectAsState()
     val position by userPrefs.position.collectAsState(initial = "")
     val station by userPrefs.station.collectAsState(initial = "")
     var hasLocationPermission by remember {
@@ -51,6 +50,7 @@ fun HomeScreen(
     }
 
     RefreshAlertsWhenVisible {
+        homeViewModel.refreshProfile()
         hasLocationPermission = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
         if (hasLocationPermission) {
             locationViewModel.fetchCurrentLocation()
@@ -87,10 +87,10 @@ fun HomeScreen(
 
             Spacer(Modifier.height(4.dp))
             StationActionButton("Chats", Icons.Default.ChatBubble, onClick = { navController.navigate("chat") })
-            StationActionButton("Administrar miembros", Icons.Default.Group,
-                onClick = { navController.navigate("members") }, enabled = position == "Jefe de Estacion")
+            StationActionButton("Ajustes de la estación", Icons.Default.Settings,
+                onClick = { navController.navigate("station_administration") }, enabled = position == "Jefe de Estacion")
             if (position.isNotBlank() && position != "Jefe de Estacion") {
-                Text("La administración de miembros está disponible para el jefe de estación.",
+                Text("Los ajustes de la estación están disponibles para el jefe de estación.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             StationActionButton("Reportes", Icons.Default.Description, onClick = { navController.navigate("reports") })
@@ -130,10 +130,6 @@ fun HomeScreen(
                         }, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
                         Text("Consulta el mapa para ver su ubicación y detalle.",
                             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (levelCounts.isNotEmpty()) {
-                            Text(levelCounts.entries.sortedBy { it.key }.joinToString(" · ") { "Nivel ${it.key}: ${it.value}" },
-                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
                     }
                 }
                 Button(

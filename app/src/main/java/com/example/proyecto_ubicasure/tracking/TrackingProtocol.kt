@@ -31,7 +31,9 @@ data class TrackingServerEvent(
     val reason: String? = null,
     val code: String? = null,
     val message: String? = null,
-    val sequence: Long? = null
+    val sequence: Long? = null,
+    val stationId: Long? = null,
+    val station: String? = null
 )
 
 object TrackingProtocol {
@@ -67,6 +69,7 @@ object TrackingProtocol {
         fun string(name: String): String? = json.get(name)?.takeUnless { it.isJsonNull }?.asString
         val type = string("type")?.takeIf { it.isNotBlank() } ?: return null
         TrackingServerEvent(type, string("trackingId"), string("role"), string("status"), string("reason"),
-            string("code"), string("message"), json.get("sequence")?.takeUnless { it.isJsonNull }?.asLong)
+            string("code"), string("message"), json.get("sequence")?.takeUnless { it.isJsonNull }?.asLong,
+            json.get("stationId")?.takeUnless { it.isJsonNull }?.asLong, string("station"))
     }.getOrNull()
 }

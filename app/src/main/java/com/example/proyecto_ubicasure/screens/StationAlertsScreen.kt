@@ -51,10 +51,11 @@ fun StationAlertsScreen(navController: NavController,
                     items(state.alerts) { alert ->
                         Card(Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(alert.alertId?.let { "Alerta #$it" } ?: "Alerta", fontWeight = FontWeight.Bold)
-                                AlertLevelBadge(alert.level)
+                                Text("Alerta de emergencia", fontWeight = FontWeight.Bold)
                                 Text(alert.email)
-                                Text("Confiabilidad: ${alert.reliability}%")
+                                alert.createdAt?.let { Text("${MessageTimeline.dayLabel(it)}, ${MessageTimeline.timeLabel(it)}",
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                                UserReliabilityBadge(alert.reliability)
                                 TextButton(onClick = { selected = alert }) { Text("Ver detalle") }
                             }
                         }

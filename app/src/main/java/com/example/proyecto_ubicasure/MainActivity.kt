@@ -21,6 +21,7 @@ import com.example.proyecto_ubicasure.notifications.AlertNotifications
 import com.example.proyecto_ubicasure.notifications.PushRegistration
 import com.example.proyecto_ubicasure.tracking.LocationSharingManager
 import kotlinx.coroutines.flow.MutableStateFlow
+import com.example.proyecto_ubicasure.network.SessionInvalidations
 
 class MainActivity : ComponentActivity() {
     private val notificationTarget = MutableStateFlow<AlertDestination?>(null)
@@ -63,10 +64,21 @@ fun MainApp(notificationTarget: AlertDestination? = null, onNotificationHandled:
     val navController = rememberNavController()
     val startDestination = remember { if (currentSession.isSignedIn) "home" else "login" }
     val entry by navController.currentBackStackEntryAsState()
-    LaunchedEffect(currentSession.email, currentSession.token) {
+    LaunchedEffect(currentSession.email, currentSession.token, currentSession.stationId) {
         PushRegistration.onSessionChanged(context, currentSession.isSignedIn)
+        if (!currentSession.isSignedIn && currentSession.token.isNotBlank()) prefs.clearUserIfToken(currentSession.token)
     }
     AppNavigation(navController, startDestination)
+    LaunchedEffect(Unit) {
+        SessionInvalidations.tokens.collect { invalidToken ->
+            prefs.clearUserIfToken(invalidToken)
+        }
+    }
+    LaunchedEffect(currentSession.isSignedIn, entry?.destination?.route) {
+        if (!currentSession.isSignedIn && entry != null && entry?.destination?.route != "login") {
+            navController.navigate("login") { popUpTo(0) { inclusive = true }; launchSingleTop = true }
+        }
+    }
     LaunchedEffect(notificationTarget, currentSession.isSignedIn, entry?.destination?.route) {
         if (notificationTarget != null && currentSession.isSignedIn && entry != null && entry?.destination?.route != "login") {
             val target = notificationTarget

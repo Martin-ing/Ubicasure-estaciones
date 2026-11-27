@@ -10,6 +10,8 @@ import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import retrofit2.http.Body
 import retrofit2.http.POST
+import com.example.proyecto_ubicasure.network.StationBackend
+import kotlinx.coroutines.CancellationException
 
 class LoginViewModelFactory(
     private val userPrefs: UserPreferences
@@ -23,29 +25,12 @@ class LoginViewModelFactory(
     }
 }
 
-interface LoginApi {
-    @POST("login")
-    suspend fun login(@Body body: Map<String, String>): retrofit2.Response<LoginResponse>
-}
-
-data class LoginResponse(
-    val msg: String,
-    val token: String?,
-    val miembro: Miembro?
-)
-
-data class Miembro(
-    val email: String,
-    val fullName: String,
-    val phone: String = "",
-    val station: String,
-    val position: String
-)
 
 class LoginViewModel(private val userPrefs: UserPreferences) : ViewModel() {
 
     private val retrofit = Retrofit.Builder()
-        .baseUrl("https://ubicasure-back-402661808663.us-central1.run.app/members/")
+        .baseUrl(StationBackend.BASE_URL + "members/")
+        .client(StationBackend.client)
         .addConverterFactory(GsonConverterFactory.create())
         .build()
 
@@ -55,6 +40,8 @@ class LoginViewModel(private val userPrefs: UserPreferences) : ViewModel() {
     val loginState: StateFlow<String?> = _loginState
 
     fun login(code: String) {
+        if (_loginState.value == "loading") return
+        _loginState.value = "loading"
         viewModelScope.launch {
             try {
                 val response = api.login(mapOf("code" to code))
@@ -65,12 +52,14 @@ class LoginViewModel(private val userPrefs: UserPreferences) : ViewModel() {
                 if (
                     response.isSuccessful &&
                     miembro != null &&
-                    !token.isNullOrBlank()
+                    !token.isNullOrBlank() &&
+                    miembro.stationId != null && miembro.stationId in 1L..4_294_967_295L
                 ) {
                     userPrefs.saveUser(
                         email = miembro.email,
                         fullName = miembro.fullName,
                         station = miembro.station,
+                        stationId = miembro.stationId,
                         position = miembro.position,
                         code = code,
                         token = token,
@@ -79,8 +68,10 @@ class LoginViewModel(private val userPrefs: UserPreferences) : ViewModel() {
 
                     _loginState.value = "success"
                 } else {
-                    _loginState.value = "error"
+                    _loginState.value = if (response.isSuccessful && miembro != null && !token.isNullOrBlank()) "missing_station" else "error"
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _loginState.value = "error"
             }

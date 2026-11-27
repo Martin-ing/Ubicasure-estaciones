@@ -1,10 +1,12 @@
 package com.example.proyecto_ubicasure.viewModels
 
+import com.example.proyecto_ubicasure.network.StationBackend
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.proyecto_ubicasure.login.UserPreferences
 import com.example.proyecto_ubicasure.network.normalizeGuatemalaPhone
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -23,13 +25,13 @@ data class Member(
     val fullName: String,
     val phone: String,
     val position: String,
-    val station: String
+    val station: String,
+    val stationId: Long
 )
 
 data class UpdateMemberRequest(
     val fullName: String,
-    val phone: String,
-    val station: String
+    val phone: String
 )
 
 data class UpdateMemberResponse(
@@ -67,10 +69,10 @@ interface MembersApi2 {
         @Body request: UpdateMemberRequest
     ): UpdateMemberResponse
 
-    @GET("members/getByStation/{station}")
+    @GET("members/getByStation/{stationId}")
     suspend fun getMembersByStation(
         @Header("Authorization") authorization: String,
-        @Path("station") station: String
+        @Path("stationId") stationId: Long
     ): List<Member>
 
     @PUT("members/resetCode")
@@ -97,7 +99,8 @@ class MembersViewModel(
 ) : ViewModel() {
 
     private val retrofit = Retrofit.Builder()
-        .baseUrl("https://ubicasure-back-402661808663.us-central1.run.app/")
+        .client(StationBackend.client)
+        .baseUrl(StationBackend.BASE_URL)
         .addConverterFactory(GsonConverterFactory.create())
         .build()
 
@@ -134,7 +137,7 @@ class MembersViewModel(
                         else -> "Error al generar nueva clave: ${e.message()}"
                     }
                 )
-            } catch (e: Exception) {
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 _state.value = _state.value.copy(
                     resettingEmail = null,
                     resetError = "Error al generar nueva clave: ${e.message}"
@@ -150,8 +153,8 @@ class MembersViewModel(
         )
     }
 
-    fun fetchMembers(station: String) {
-        if (station.isBlank()) return
+    fun fetchMembers(stationId: Long) {
+        if (stationId <= 0L) return
 
         viewModelScope.launch {
             _state.value = MembersState(isLoading = true)
@@ -159,18 +162,20 @@ class MembersViewModel(
                 val authorization = userPrefs.getAuthorizationHeader()
                 val membersList = membersApi.getMembersByStation(
                     authorization = authorization,
-                    station = station
+                    stationId = stationId
                 )
+                membersList.firstOrNull { it.email == userPrefs.session.first().email }?.let { userPrefs.savePosition(it.position) }
                 _state.value = MembersState(members = membersList)
             } catch (e: HttpException) {
                 _state.value = MembersState(
                     error = when (e.code()) {
                         401 -> "La sesión ha expirado o el token no es válido."
                         403 -> "No tienes permiso para consultar los miembros."
+                        503 -> "No se pudo verificar tu estación. Vuelve a intentarlo."
                         else -> "Error al obtener miembros: ${e.message()}"
                     }
                 )
-            } catch (e: Exception) {
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 _state.value = MembersState(
                     error = "Error al obtener miembros: ${e.message}"
                 )
@@ -182,8 +187,7 @@ class MembersViewModel(
         email: String,
         fullName: String,
         phone: String,
-        station: String,
-        currentStation: String,
+        currentStationId: Long,
         onSuccess: () -> Unit
     ) {
         viewModelScope.launch {
@@ -197,8 +201,7 @@ class MembersViewModel(
                     ?: error("Ingresa un teléfono de Guatemala de 8 dígitos, con +502 opcional.")
                 val request = UpdateMemberRequest(
                     fullName = fullName,
-                    phone = normalizedPhone,
-                    station = station
+                    phone = normalizedPhone
                 )
 
                 val authorization = userPrefs.getAuthorizationHeader()
@@ -217,7 +220,7 @@ class MembersViewModel(
                     updateError = null
                 )
 
-                fetchMembers(currentStation)
+                fetchMembers(currentStationId)
                 onSuccess()
             } catch (e: HttpException) {
                 _state.value = _state.value.copy(
@@ -229,7 +232,7 @@ class MembersViewModel(
                         else -> "Error al actualizar miembro: ${e.message()}"
                     }
                 )
-            } catch (e: Exception) {
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 _state.value = _state.value.copy(
                     updatingEmail = null,
                     updateError = "Error al actualizar miembro: ${e.message}"

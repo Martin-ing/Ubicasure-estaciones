@@ -121,7 +121,7 @@ fun MapScreen(
                     }
                     val state = remember(cluster.latitude, cluster.longitude) { MarkerState(LatLng(cluster.latitude, cluster.longitude)) }
                     Marker(state = state, icon = icon,
-                        title = if (cluster.hasReliableAlert) "Alerta normal" else "Alerta de confiabilidad baja",
+                        title = if (cluster.hasReliableAlert) "Confiabilidad de 25 a 100%" else "Confiabilidad menor de 25%",
                         snippet = if (cluster.isGrouped) "${cluster.alerts.size} alertas agrupadas" else "Toca para ver el detalle", onClick = {
                         if (cluster.isGrouped) selectedCluster = cluster else selectedAlert = cluster.alerts.first()
                         true
@@ -186,8 +186,7 @@ fun MapScreen(
                         Card(Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text("Alerta ${index + 1}: ${alert.email}", fontWeight = FontWeight.SemiBold)
-                                AlertLevelBadge(alert.level)
-                                Text("Confiabilidad: ${alert.reliability}%")
+                                UserReliabilityBadge(alert.reliability)
                                 TextButton(onClick = { selectedCluster = null; selectedAlert = alert }) { Text("Ver detalle") }
                             }
                         }
@@ -220,14 +219,13 @@ fun MapScreen(
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Image(painterResource(alertMarkerDrawable(context, true)), contentDescription = null, modifier = Modifier.size(36.dp))
-                    Text("Alerta normal: confiabilidad del 100 %.", modifier = Modifier.weight(1f))
+                    Text("Rojo: confiabilidad de 25 a 100%.", modifier = Modifier.weight(1f))
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Image(painterResource(alertMarkerDrawable(context, false)), contentDescription = null, modifier = Modifier.size(36.dp))
-                    Text("Alerta de confiabilidad baja: menor al 100 %.", modifier = Modifier.weight(1f))
+                    Text("Amarillo: confiabilidad menor de 25%.", modifier = Modifier.weight(1f))
                 }
-                Text("En los grupos se usa el icono normal si al menos una alerta tiene 100 % de confiabilidad. El número pequeño indica cuántas alertas contiene el grupo.")
-                Text("El nivel de escalamiento se muestra en el detalle cuando está disponible.")
+                Text("En los grupos se usa el icono rojo si al menos una alerta tiene confiabilidad de 25 o más. Si todas están debajo de 25, se usa el amarillo. El número pequeño indica cuántas alertas contiene el grupo.")
             }
         }, confirmButton = { TextButton(onClick = { showLegend = false }) { Text("Cerrar") } })
 }

@@ -16,7 +16,7 @@ sealed class Screen(val route: String) {
     object Map : Screen("map")
     object Chat : Screen("chat")
     object Members : Screen("members")
-    object Messages : Screen("messages/{chatId}/{usuario}/{userEmail}")
+    object Messages : Screen("messages/{chatId}/{usuario}/{userEmail}?userName={userName}")
 }
 
 @Composable
@@ -47,32 +47,37 @@ fun AppNavigation(
                 )
             }
         }
-        composable("station_alerts") { StationAlertsScreen(navController) }
+        composable("station_alerts") { StationScreenTheme { StationAlertsScreen(navController) } }
         composable("settings") { StationScreenTheme { StationSettingsScreen(navController) } }
+        composable("station_administration") { StationScreenTheme { StationAdministrationScreen(navController) } }
+        composable("station_coverage") { StationScreenTheme { CoverageEditorScreen(navController) } }
         composable("notification_settings") { StationScreenTheme { NotificationSettingsScreen(navController) } }
-        composable(Screen.Chat.route) { ChatScreen(navController) }
-        composable(Screen.Members.route) { MembersScreen(navController) }
-        composable("register_member") { RegisterMemberScreen(navController) }
-        composable("reports") { ReportsScreen(navController) }
-        composable("report_form") { ReportFormScreen(navController) }
+        composable(Screen.Chat.route) { StationScreenTheme { ChatScreen(navController) } }
+        composable(Screen.Members.route) { StationScreenTheme { MembersScreen(navController) } }
+        composable("register_member") { StationScreenTheme { RegisterMemberScreen(navController) } }
+        composable("reports") { StationScreenTheme { ReportsScreen(navController) } }
+        composable("report_form") { StationScreenTheme { ReportFormScreen(navController) } }
 
         composable(
-            route = "messages/{chatId}/{usuario}/{userEmail}",
+            route = "messages/{chatId}/{usuario}/{userEmail}?userName={userName}",
             arguments = listOf(
                 navArgument("chatId") { type = NavType.StringType },
                 navArgument("usuario") { type = NavType.StringType },
-                navArgument("userEmail") { type = NavType.StringType }
+                navArgument("userEmail") { type = NavType.StringType },
+                navArgument("userName") { type = NavType.StringType; defaultValue = "" }
             )
         ) { backStackEntry ->
             val chatId = backStackEntry.arguments?.getString("chatId") ?: ""
-            val usuario = Uri.decode(backStackEntry.arguments?.getString("usuario") ?: "")
-            val userEmail = Uri.decode(backStackEntry.arguments?.getString("userEmail") ?: "")
-            MessagesScreen(
+            val usuario = backStackEntry.arguments?.getString("usuario") ?: ""
+            val userEmail = backStackEntry.arguments?.getString("userEmail") ?: ""
+            StationScreenTheme { MessagesScreen(
                 chatId = chatId,
                 usuario = usuario,
                 userEmail = userEmail,
+                userName = backStackEntry.arguments?.getString("userName").orEmpty(),
+                lifecycle = backStackEntry.lifecycle,
                 onBack = { navController.popBackStack() }
-            )
+            ) }
         }
     }
 }
