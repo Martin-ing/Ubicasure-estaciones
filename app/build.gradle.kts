@@ -42,6 +42,7 @@ android {
 
 dependencies {
     implementation("io.coil-kt:coil-compose:2.4.0")
+    implementation("io.github.webrtc-sdk:android:150.7871.10")
     implementation("com.google.firebase:firebase-messaging")
     implementation("androidx.work:work-runtime-ktx:2.10.5")
     implementation("androidx.datastore:datastore-preferences:1.1.1")

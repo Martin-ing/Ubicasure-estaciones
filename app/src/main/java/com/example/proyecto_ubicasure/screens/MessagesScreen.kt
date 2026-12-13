@@ -36,17 +36,24 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.rememberAsyncImagePainter
+import com.example.proyecto_ubicasure.live.ChatLiveViewer
+import com.example.proyecto_ubicasure.live.ChatLiveViewerState
 import com.example.proyecto_ubicasure.viewModels.Message
 import com.example.proyecto_ubicasure.viewModels.MessageTimeline
 import com.example.proyecto_ubicasure.viewModels.ChatUserProfileViewModel
 import com.example.proyecto_ubicasure.viewModels.MessagesViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.webrtc.SurfaceViewRenderer
 import java.io.File
 import java.io.IOException
 
@@ -74,6 +81,10 @@ fun MessagesScreen(chatId: String, usuario: String, userEmail: String, onBack: (
     var previousTail by remember(chatId, anchorAt) { mutableStateOf<String?>(null) }
     var anchorNotice by remember(chatId, anchorAt) { mutableStateOf<String?>(null) }
     val messages by viewModel.messages.collectAsState()
+    val viewer = remember(chatId, userPrefs) { ChatLiveViewer(context, chatId, userPrefs) }
+    val live by viewer.state.collectAsState()
+    val viewerLifecycle = lifecycle ?: LocalLifecycleOwner.current.lifecycle
+    val watchedMessage = live.messageId?.let { id -> messages.firstOrNull { it.id == id } }
     val displayName = userName.trim().takeIf { it.isNotEmpty() && it != userEmail }
         ?: messages.lastOrNull { it.sender == userEmail && it.senderName.isNotBlank() && it.senderName != userEmail }
             ?.senderName ?: userEmail.ifBlank { "Usuario" }
@@ -90,7 +101,25 @@ fun MessagesScreen(chatId: String, usuario: String, userEmail: String, onBack: (
 
     ChatUpdatesEffect(chatId, lifecycle, { viewModel.loadMessages(chatId) }, viewModel::stopListening)
 
+    DisposableEffect(viewer) { onDispose { viewer.close() } }
+    DisposableEffect(viewer, viewerLifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) viewer.stop()
+        }
+        viewerLifecycle.addObserver(observer)
+        onDispose { viewerLifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(watchedMessage?.id, watchedMessage?.transmissionStatus) {
+        if (watchedMessage?.transmissionStatus == "finalizada") viewer.endFromHistory(watchedMessage.id)
+    }
+
     fun showError(message: String) { scope.launch { snackbar.showSnackbar(message) } }
+    LaunchedEffect(live.error) {
+        live.error?.let { error ->
+            showError(error)
+            viewer.clearError()
+        }
+    }
     fun sendText() {
         if (messageText.isBlank() || busy) return
         val draft = messageText
@@ -237,7 +266,10 @@ fun MessagesScreen(chatId: String, usuario: String, userEmail: String, onBack: (
                                 }
                             }
                         }
-                        MessageBubble(message, isMine = message.sender == usuario, onImageClick = { expandedImage = it })
+                        MessageBubble(
+                            message, isMine = message.sender == usuario, onImageClick = { expandedImage = it },
+                            live = live, onWatch = { viewer.watch(message.id) }, onStopWatching = viewer::stop
+                        )
                     }
                 }
             }
@@ -318,7 +350,14 @@ fun MessagesScreen(chatId: String, usuario: String, userEmail: String, onBack: (
 }
 
 @Composable
-private fun MessageBubble(message: Message, isMine: Boolean, onImageClick: (String) -> Unit) {
+private fun MessageBubble(
+    message: Message,
+    isMine: Boolean,
+    onImageClick: (String) -> Unit,
+    live: ChatLiveViewerState,
+    onWatch: () -> Unit,
+    onStopWatching: () -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
     val textColor = if (isMine) colors.onPrimaryContainer else colors.onSurface
     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (isMine) Alignment.End else Alignment.Start) {
@@ -329,13 +368,57 @@ private fun MessageBubble(message: Message, isMine: Boolean, onImageClick: (Stri
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (!isMine && message.senderName.isNotBlank()) Text(message.senderName,
                     color = colors.primary, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
-                if (message.type == "Imagen") Image(rememberAsyncImagePainter(message.data),
-                    contentDescription = "Imagen enviada", modifier = Modifier.width(260.dp).heightIn(min = 100.dp, max = 250.dp)
-                        .clip(RoundedCornerShape(10.dp)).clickable { onImageClick(message.data) }, contentScale = ContentScale.Crop)
-                else SelectionContainer { Text(message.data, color = textColor, style = MaterialTheme.typography.bodyMedium) }
+                when {
+                    message.isTransmission -> TransmissionContent(message, live, onWatch, onStopWatching, textColor)
+                    message.type == "Imagen" -> Image(rememberAsyncImagePainter(message.data),
+                        contentDescription = "Imagen enviada", modifier = Modifier.width(260.dp).heightIn(min = 100.dp, max = 250.dp)
+                            .clip(RoundedCornerShape(10.dp)).clickable { onImageClick(message.data) }, contentScale = ContentScale.Crop)
+                    else -> SelectionContainer { Text(message.data, color = textColor, style = MaterialTheme.typography.bodyMedium) }
+                }
                 Text(MessageTimeline.timeLabel(message.timestamp), modifier = Modifier.align(Alignment.End),
                     color = textColor.copy(alpha = 0.7f), style = MaterialTheme.typography.labelSmall)
             }
         }
     }
+}
+
+@Composable
+private fun TransmissionContent(
+    message: Message,
+    live: ChatLiveViewerState,
+    onWatch: () -> Unit,
+    onStopWatching: () -> Unit,
+    textColor: androidx.compose.ui.graphics.Color,
+) {
+    val watching = live.messageId == message.id
+    val expiresAt = message.transmissionExpiresAt
+    var expired by remember(expiresAt) { mutableStateOf(false) }
+    LaunchedEffect(expiresAt, message.transmissionStatus) {
+        if (expiresAt != null && message.transmissionStatus == "activa") {
+            delay((expiresAt - System.currentTimeMillis()).coerceAtLeast(0))
+            expired = true
+        }
+    }
+    val ended = message.transmissionStatus != "activa" || message.id in live.endedMessages || (expired && !watching)
+    if (ended) {
+        Text("Transmisión finalizada", color = textColor, style = MaterialTheme.typography.bodyMedium)
+        return
+    }
+
+    live.preview?.takeIf { watching }?.let { preview ->
+        key(preview) {
+            AndroidView(
+                factory = { context -> SurfaceViewRenderer(context).also(preview::attach) },
+                modifier = Modifier.width(264.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)),
+                onRelease = preview::detach
+            )
+        }
+    }
+    Text(
+        if (watching && !live.connected) "Conectando con el usuario…" else "Transmisión en vivo",
+        color = textColor,
+        style = MaterialTheme.typography.bodyMedium
+    )
+    if (watching) TextButton(onClick = onStopWatching) { Text("Dejar de ver") }
+    else TextButton(onClick = onWatch) { Text("Ver en vivo") }
 }

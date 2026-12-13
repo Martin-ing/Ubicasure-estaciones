@@ -34,8 +34,13 @@ data class Message(
     val timestamp: String = "",
     val type: String = "",
     val position: String = "",
-    val sequence: Long? = null
-)
+    val sequence: Long? = null,
+    val transmissionStatus: String? = null,
+    val transmissionExpiresAt: Long? = null
+) {
+    val isTransmission: Boolean
+        get() = type.equals("transmision", ignoreCase = true)
+}
 
 interface MessagesApiService {
     @GET("messages/getByChat/{chatId}")
