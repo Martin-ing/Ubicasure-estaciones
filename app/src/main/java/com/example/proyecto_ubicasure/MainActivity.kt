@@ -65,7 +65,7 @@ fun MainApp(notificationTarget: AlertDestination? = null, onNotificationHandled:
     val startDestination = remember { if (currentSession.isSignedIn) "home" else "login" }
     val entry by navController.currentBackStackEntryAsState()
     LaunchedEffect(currentSession.email, currentSession.token, currentSession.stationId) {
-        PushRegistration.onSessionChanged(context, currentSession.isSignedIn)
+        PushRegistration.onSessionChanged(context, currentSession.isSignedIn, currentSession.email, currentSession.stationId)
         if (!currentSession.isSignedIn && currentSession.token.isNotBlank()) prefs.clearUserIfToken(currentSession.token)
     }
     AppNavigation(navController, startDestination)

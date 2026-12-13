@@ -13,6 +13,8 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.channels.BufferOverflow
 
 data class FcmTokenRequest(val fcmToken: String)
+data class PushTestRequest(val fcmToken: String)
+data class PushTestResponse(val status: String? = null, val message: String? = null, val error: String? = null, val code: String? = null)
 data class UpdateContactRequest(val fullName: String, val phone: String)
 data class SessionMember(val email: String, val position: String)
 
@@ -51,6 +53,9 @@ interface StationApi {
 
     @PUT("members/fcmToken")
     suspend fun updateFcmToken(@Header("Authorization") authorization: String, @Body request: FcmTokenRequest): Response<JsonElement>
+
+    @POST("members/pushTest")
+    suspend fun testPush(@Header("Authorization") authorization: String, @Body request: PushTestRequest): Response<PushTestResponse>
 
     @PUT("members/update/{email}")
     suspend fun updateContact(@Header("Authorization") authorization: String, @Path("email") email: String, @Body request: UpdateContactRequest): Response<JsonElement>

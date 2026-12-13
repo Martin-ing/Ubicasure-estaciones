@@ -21,11 +21,11 @@ fun ReportAlertPicker(candidates: List<ReportCandidate>, loading: Boolean, error
     onSelect: (ReportCandidate) -> Unit, onDismiss: () -> Unit, onRetry: () -> Unit) {
     var search by remember { mutableStateOf("") }
     val filtered = candidates.filter {
-        it.userEmail.contains(search.trim(), ignoreCase = true) ||
-            it.userName.orEmpty().contains(search.trim(), ignoreCase = true)
+        it.entries.any { alert -> alert.userEmail.contains(search.trim(), ignoreCase = true) ||
+            alert.userName.orEmpty().contains(search.trim(), ignoreCase = true) }
     }
     AlertDialog(onDismissRequest = onDismiss, shape = RoundedCornerShape(24.dp),
-        title = { Text("Seleccionar alerta atendida") },
+        title = { Text("Seleccionar incidente atendido") },
         text = {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(search, { search = it }, modifier = Modifier.fillMaxWidth(),
@@ -37,19 +37,19 @@ fun ReportAlertPicker(candidates: List<ReportCandidate>, loading: Boolean, error
                     }
                     error != null -> StationInlineError(error, onRetry)
                     filtered.isEmpty() -> Text(if (candidates.isEmpty())
-                        "No hay alertas atendidas disponibles en tu estación."
-                        else "No se encontraron alertas con esos datos.", style = MaterialTheme.typography.bodyMedium)
+                        "No hay incidentes atendidos pendientes de reporte en tu estación."
+                        else "No se encontraron incidentes con esos datos.", style = MaterialTheme.typography.bodyMedium)
                     else -> LazyColumn(Modifier.fillMaxWidth().heightIn(max = 320.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        items(filtered, key = { it.alertId }) { alert ->
+                        items(filtered, key = { it.selectionKey }) { alert ->
                             OutlinedCard(onClick = { onSelect(alert) }, modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(12.dp)) {
                                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text("Alerta atendida", fontWeight = FontWeight.SemiBold)
-                                    Text(alert.userName?.takeIf { it.isNotBlank() } ?: alert.userEmail,
-                                        style = MaterialTheme.typography.bodyMedium)
-                                    if (!alert.userName.isNullOrBlank()) Text(alert.userEmail,
-                                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(if (alert.entries.size > 1) "Alerta combinada" else "Alerta individual", fontWeight = FontWeight.SemiBold)
+                                    val people = alert.entries.distinctBy { it.userEmail.lowercase(java.util.Locale.ROOT) }
+                                    Text(reportGroupLabel(alert.entries.size, people.size), style = MaterialTheme.typography.bodyMedium)
+                                    Text(people.take(3).joinToString(", ") { it.userName?.takeIf(String::isNotBlank) ?: it.userEmail } +
+                                        if (people.size > 3) " y ${people.size - 3} más" else "", style = MaterialTheme.typography.bodySmall)
                                     Text(if (alert.hasImages) "Con imagen adjunta" else "Sin imagen adjunta",
                                         style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                                     alert.createdAt?.let { Text("${MessageTimeline.dayLabel(it)}, ${MessageTimeline.timeLabel(it)}", style = MaterialTheme.typography.labelSmall,

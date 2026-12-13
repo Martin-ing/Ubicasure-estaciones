@@ -24,15 +24,33 @@ data class ReportCandidate(
     val userName: String? = null,
     val hasImages: Boolean = false,
     val createdAt: String? = null,
-    val reliability: Int? = null
-)
+    val reliability: Int? = null,
+    val combinedId: Long? = null,
+    val alertCount: Int = 1,
+    val userCount: Int = 1,
+    val alerts: List<ReportCandidateAlert> = emptyList()
+) {
+    val selectionKey: String get() = combinedId?.let { "group:$it" } ?: "alert:$alertId"
+    val entries: List<ReportCandidateAlert> get() = alerts.ifEmpty {
+        listOf(ReportCandidateAlert(alertId, userEmail, userName, hasImages, createdAt, reliability))
+    }
+}
 
-data class ReportRequest(val alertId: String, val userEmail: String, val content: String, val isTruthful: Boolean)
+data class ReportCandidateAlert(val alertId: String = "", val userEmail: String = "", val userName: String? = null,
+    val hasImages: Boolean = false, val createdAt: String? = null, val reliability: Int? = null)
+
+data class ReportRequest(val combinedId: Long? = null, val alertId: String? = null, val content: String, val isTruthful: Boolean)
+data class ReportReliabilityUpdate(val userEmail: String = "", val hasImages: Boolean = false,
+    val before: Int = 0, val after: Int = 0, val change: Int = 0)
 
 data class ReportResponse(
     val message: String? = null,
     val reportId: Int? = null,
-    val reliabilityAfter: Int? = null
+    val reliabilityAfter: Int? = null,
+    val combinedId: Long? = null,
+    val userCount: Int = 0,
+    val alertCount: Int = 0,
+    val reliabilityUpdates: List<ReportReliabilityUpdate> = emptyList()
 )
 
 interface ReportsApiget {
@@ -81,19 +99,25 @@ class ReportFormViewModel(private val userPrefs: UserPreferences) : ViewModel() 
 
     fun sendReport(candidate: ReportCandidate, content: String, isTruthful: Boolean) {
         if (_state.value.isLoading || _state.value.successMessage != null) return
-        if (candidate.alertId.isBlank() || content.isBlank()) {
-            _state.value = _state.value.copy(errorMessage = "Selecciona una alerta y escribe el reporte.")
+        if ((candidate.combinedId == null && candidate.alertId.isBlank()) || content.isBlank()) {
+            _state.value = _state.value.copy(errorMessage = "Selecciona un incidente y escribe el reporte.")
             return
         }
         _state.value = _state.value.copy(isLoading = true, errorMessage = null)
         viewModelScope.launch {
+            var refreshSelection = false
             try {
                 val response = api.createReport(userPrefs.getAuthorizationHeader(),
-                    ReportRequest(candidate.alertId, candidate.userEmail, content.trim(), isTruthful))
+                    ReportRequest(combinedId = candidate.combinedId,
+                        alertId = candidate.alertId.takeIf { candidate.combinedId == null }, content = content.trim(), isTruthful = isTruthful))
+                if (response.code() >= 500) error("No se pudo confirmar el guardado. Revisa la lista de reportes antes de volver a enviarlo.")
+                refreshSelection = response.code() == 409
                 if (!response.isSuccessful) error(responseError(response))
                 val result = response.body() ?: error("No se recibió la confirmación. Revisa la lista de reportes antes de volver a enviar.")
+                val people = result.userCount.takeIf { it > 0 } ?: result.reliabilityUpdates.size.takeIf { it > 0 } ?: 1
                 _state.value = _state.value.copy(successMessage =
-                    "Reporte registrado. Confiabilidad del usuario: ${reliabilityLabel(result.reliabilityAfter)}.")
+                    if (people == 1) "Reporte registrado. Se actualizó la confiabilidad del usuario."
+                    else "Reporte registrado. Se actualizó la confiabilidad de $people usuarios.")
             } catch (error: CancellationException) {
                 throw error
             } catch (_: java.io.IOException) {
@@ -104,6 +128,7 @@ class ReportFormViewModel(private val userPrefs: UserPreferences) : ViewModel() 
                     "No se pudo confirmar el envío. Revisa la lista de reportes antes de volver a enviarlo.")
             } finally {
                 _state.value = _state.value.copy(isLoading = false)
+                if (refreshSelection) loadCandidates()
             }
         }
     }

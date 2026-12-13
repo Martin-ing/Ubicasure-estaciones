@@ -1,6 +1,8 @@
 package com.example.proyecto_ubicasure.viewModels
 
-import androidx.lifecycle.ViewModel
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import com.example.proyecto_ubicasure.login.UserPreferences
 import androidx.lifecycle.viewModelScope
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
@@ -37,18 +39,19 @@ data class Message(
 
 interface MessagesApiService {
     @GET("messages/getByChat/{chatId}")
-    suspend fun getMessagesByChat(@Path("chatId") chatId: String): List<Message>
+    suspend fun getMessagesByChat(@Header("Authorization") authorization: String, @Path("chatId") chatId: String): List<Message>
 
     @POST("messages/")
-    suspend fun sendMessage(@Body body: MessageRequest): Message
+    suspend fun sendMessage(@Header("Authorization") authorization: String, @Body body: MessageRequest): Message
 
-    // DELETE /chats responde texto, no un objeto con success y message.
-    @DELETE("chats/{chatId}")
-    suspend fun deleteChat(@Path("chatId") chatId: String): ResponseBody
+    @PATCH("chats/{chatId}/visibility")
+    suspend fun setVisibility(@Header("Authorization") authorization: String, @Path("chatId") chatId: String,
+        @Body body: ChatVisibilityRequest): ResponseBody
 
     @Multipart
     @POST("messages/")
     suspend fun sendImageMessage(
+        @Header("Authorization") authorization: String,
         @Part image: MultipartBody.Part,
         @Part("chatId") chatId: RequestBody,
         @Part("sender") sender: RequestBody,
@@ -57,6 +60,8 @@ interface MessagesApiService {
         @Part("position") position: RequestBody
     ): Message
 }
+
+data class ChatVisibilityRequest(val active: Boolean)
 
 data class MessageRequest(
     val chatId: String,
@@ -67,7 +72,8 @@ data class MessageRequest(
     val data: String
 )
 
-class MessagesViewModel : ViewModel() {
+class MessagesViewModel(application: Application) : AndroidViewModel(application) {
+    private val prefs = UserPreferences(application)
     private val api = Retrofit.Builder().baseUrl(StationBackend.BASE_URL)
         .client(StationBackend.client.newBuilder().retryOnConnectionFailure(false).build())
         .addConverterFactory(GsonConverterFactory.create()).build()
@@ -86,12 +92,14 @@ class MessagesViewModel : ViewModel() {
     val messages: StateFlow<List<Message>> = _messages
     private val _isLoading = MutableStateFlow(false)
     val isLoading: StateFlow<Boolean> = _isLoading
+    private val _historyReady = MutableStateFlow(false)
+    val historyReady: StateFlow<Boolean> = _historyReady
     private val _errorMsg = MutableStateFlow<String?>(null)
     val errorMsg: StateFlow<String?> = _errorMsg
     private val _isSending = MutableStateFlow(false)
     val isSending: StateFlow<Boolean> = _isSending
-    private val _isDeleting = MutableStateFlow(false)
-    val isDeleting: StateFlow<Boolean> = _isDeleting
+    private val _isHiding = MutableStateFlow(false)
+    val isHiding: StateFlow<Boolean> = _isHiding
 
     fun loadMessages(chatId: String) {
         stopListening()
@@ -122,7 +130,10 @@ class MessagesViewModel : ViewModel() {
                     val messages = snapshot.documents.mapNotNull { doc ->
                         runCatching { doc.toObject(Message::class.java)?.copy(id = doc.id) }.getOrNull()
                     }
-                    if (!snapshot.metadata.isFromCache) snapshotRevision++
+                    if (!snapshot.metadata.isFromCache) {
+                        snapshotRevision++
+                        _historyReady.value = true
+                    }
                     publish(messages)
                 }
             }
@@ -154,8 +165,11 @@ class MessagesViewModel : ViewModel() {
         _errorMsg.value = null
         historyRequest = viewModelScope.launch {
             try {
-                val messages = api.getMessagesByChat(chatId)
-                if (current == generation && revision == snapshotRevision) publish(messages)
+                val messages = api.getMessagesByChat(prefs.getAuthorizationHeader(), chatId)
+                if (current == generation && revision == snapshotRevision) {
+                    publish(messages)
+                    _historyReady.value = true
+                }
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
@@ -178,6 +192,7 @@ class MessagesViewModel : ViewModel() {
         historyRequest = null
         activeChatId = null
         _isLoading.value = false
+        _historyReady.value = false
     }
 
     override fun onCleared() {
@@ -189,13 +204,13 @@ class MessagesViewModel : ViewModel() {
         onSuccess: () -> Unit, onError: (String) -> Unit) {
         if (text.isBlank()) return
         send(chatId, onSuccess, onError) {
-            api.sendMessage(MessageRequest(chatId, sender, senderName.trim().ifBlank { sender }, data = text.trim()))
+            api.sendMessage(prefs.getAuthorizationHeader(), MessageRequest(chatId, sender, senderName.trim().ifBlank { sender }, data = text.trim()))
         }
     }
 
     fun sendImage(chatId: String, sender: String, senderName: String, imageFile: File,
         onSuccess: () -> Unit, onError: (String) -> Unit, mimeType: String = "image/jpeg") {
-        if (_isSending.value || _isDeleting.value) {
+        if (_isSending.value || _isHiding.value) {
             imageFile.delete()
             return
         }
@@ -203,14 +218,14 @@ class MessagesViewModel : ViewModel() {
             val image = MultipartBody.Part.createFormData("data", imageFile.name,
                 imageFile.asRequestBody(mimeType.toMediaType()))
             fun part(value: String) = value.toRequestBody("text/plain".toMediaType())
-            api.sendImageMessage(image, part(chatId), part(sender),
+            api.sendImageMessage(prefs.getAuthorizationHeader(), image, part(chatId), part(sender),
                 part(senderName.trim().ifBlank { sender }), part("Imagen"), part("right"))
         }
     }
 
     private fun send(chatId: String, onSuccess: () -> Unit, onError: (String) -> Unit,
         cleanup: () -> Unit = {}, action: suspend () -> Message) {
-        if (_isSending.value || _isDeleting.value) return
+        if (_isSending.value || _isHiding.value) return
         _isSending.value = true
         viewModelScope.launch {
             try {
@@ -235,12 +250,12 @@ class MessagesViewModel : ViewModel() {
         }
     }
 
-    fun deleteChat(chatId: String, onSuccess: () -> Unit, onError: (String) -> Unit) {
-        if (_isDeleting.value || _isSending.value) return
-        _isDeleting.value = true
+    fun hideChat(chatId: String, onSuccess: () -> Unit, onError: (String) -> Unit) {
+        if (_isHiding.value || _isSending.value) return
+        _isHiding.value = true
         viewModelScope.launch {
             try {
-                api.deleteChat(chatId).close()
+                api.setVisibility(prefs.getAuthorizationHeader(), chatId, ChatVisibilityRequest(false)).close()
                 stopListening()
                 onSuccess()
             } catch (error: CancellationException) {
@@ -249,11 +264,11 @@ class MessagesViewModel : ViewModel() {
                 if (error.code() == 404) {
                     stopListening()
                     onSuccess()
-                } else onError("No se pudo eliminar el chat. Intenta de nuevo.")
+                } else onError("No se pudo ocultar el chat. Intenta de nuevo.")
             } catch (_: Exception) {
-                onError("No se pudo eliminar el chat. Revisa tu conexión.")
+                onError("No se pudo ocultar el chat. Revisa tu conexión.")
             } finally {
-                _isDeleting.value = false
+                _isHiding.value = false
             }
         }
     }

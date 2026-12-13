@@ -10,13 +10,18 @@ import com.example.proyecto_ubicasure.screens.*
 import com.example.proyecto_ubicasure.login.LoginScreen
 import android.net.Uri
 
+fun messagesRoute(chatId: String, station: String, userEmail: String, userName: String = "", anchorAt: String? = null,
+    anchorSource: String? = null): String =
+    "messages/${Uri.encode(chatId)}/${Uri.encode(station)}/${Uri.encode(userEmail)}" +
+        "?userName=${Uri.encode(userName)}&anchorAt=${Uri.encode(anchorAt.orEmpty())}&anchorSource=${Uri.encode(anchorSource.orEmpty())}"
+
 sealed class Screen(val route: String) {
     object Login : Screen("login")
     object Home : Screen("home")
     object Map : Screen("map")
     object Chat : Screen("chat")
     object Members : Screen("members")
-    object Messages : Screen("messages/{chatId}/{usuario}/{userEmail}?userName={userName}")
+    object Messages : Screen("messages/{chatId}/{usuario}/{userEmail}?userName={userName}&anchorAt={anchorAt}&anchorSource={anchorSource}")
 }
 
 @Composable
@@ -59,12 +64,14 @@ fun AppNavigation(
         composable("report_form") { StationScreenTheme { ReportFormScreen(navController) } }
 
         composable(
-            route = "messages/{chatId}/{usuario}/{userEmail}?userName={userName}",
+            route = Screen.Messages.route,
             arguments = listOf(
                 navArgument("chatId") { type = NavType.StringType },
                 navArgument("usuario") { type = NavType.StringType },
                 navArgument("userEmail") { type = NavType.StringType },
-                navArgument("userName") { type = NavType.StringType; defaultValue = "" }
+                navArgument("userName") { type = NavType.StringType; defaultValue = "" },
+                navArgument("anchorAt") { type = NavType.StringType; defaultValue = "" },
+                navArgument("anchorSource") { type = NavType.StringType; defaultValue = "" }
             )
         ) { backStackEntry ->
             val chatId = backStackEntry.arguments?.getString("chatId") ?: ""
@@ -75,6 +82,8 @@ fun AppNavigation(
                 usuario = usuario,
                 userEmail = userEmail,
                 userName = backStackEntry.arguments?.getString("userName").orEmpty(),
+                anchorAt = backStackEntry.arguments?.getString("anchorAt")?.takeIf { it.isNotBlank() },
+                anchorSource = backStackEntry.arguments?.getString("anchorSource").orEmpty(),
                 lifecycle = backStackEntry.lifecycle,
                 onBack = { navController.popBackStack() }
             ) }

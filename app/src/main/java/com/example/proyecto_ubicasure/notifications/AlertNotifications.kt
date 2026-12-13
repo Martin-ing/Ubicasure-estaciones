@@ -6,8 +6,10 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.ComponentName
 import android.content.pm.PackageManager
 import android.os.Build
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -47,10 +49,32 @@ object AlertNotifications {
         }
     }
 
+    fun notificationsEnabled(context: Context): Boolean =
+        (Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) &&
+            NotificationManagerCompat.from(context).areNotificationsEnabled()
+
+    fun channelEnabled(context: Context): Boolean = Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
+        context.getSystemService(NotificationManager::class.java).getNotificationChannel(CHANNEL_ID)?.importance?.let { it > NotificationManager.IMPORTANCE_NONE } == true
+
+    @Suppress("DEPRECATION")
+    fun receiverEnabled(context: Context): Boolean = runCatching {
+        val component = ComponentName(context, StationMessagingService::class.java)
+        val info = context.packageManager.getServiceInfo(component, 0)
+        info.enabled && context.packageManager.resolveService(
+            Intent("com.google.firebase.MESSAGING_EVENT").setPackage(context.packageName), 0
+        )?.serviceInfo?.name == component.className
+    }.getOrDefault(false)
+
     fun show(context: Context, message: RemoteMessage) {
         createChannel(context)
-        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
-        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            Log.w("UbicasurePush", "event=display_blocked_by_permission")
+            return
+        }
+        if (!NotificationManagerCompat.from(context).areNotificationsEnabled() || !channelEnabled(context)) {
+            Log.w("UbicasurePush", "event=display_blocked_by_settings")
+            return
+        }
         val id = message.data["alertId"] ?: message.messageId ?: System.currentTimeMillis().toString()
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -66,6 +90,7 @@ object AlertNotifications {
             .setContentIntent(pendingIntent)
             .build()
         NotificationManagerCompat.from(context).notify(id.hashCode(), notification)
+        Log.i("UbicasurePush", "event=notification_posted")
     }
 }
 
@@ -77,7 +102,8 @@ class StationMessagingService : FirebaseMessagingService() {
 
     override fun onMessageReceived(message: RemoteMessage) {
         if (!PushRegistration.isSignedIn(this)) return
-        AlertRefreshEvents.notifyChange()
+        Log.i("UbicasurePush", "event=foreground_message_received")
+        if (message.data["kind"] != "push_test") AlertRefreshEvents.notifyChange()
         AlertNotifications.show(this, message)
     }
 

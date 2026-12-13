@@ -1,6 +1,7 @@
 package com.example.proyecto_ubicasure.notifications
 
 import android.content.Context
+import android.util.Log
 import androidx.core.app.NotificationManagerCompat
 import androidx.work.*
 import com.example.proyecto_ubicasure.login.UserPreferences
@@ -20,7 +21,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-private suspend fun <T> Task<T>.awaitTask(): T = suspendCancellableCoroutine { continuation ->
+internal suspend fun <T> Task<T>.awaitTask(): T = suspendCancellableCoroutine { continuation ->
     addOnCompleteListener { task ->
         if (continuation.isActive) {
             if (task.isSuccessful) continuation.resume(task.result)
@@ -36,15 +37,26 @@ object PushRegistration {
 
     fun isSignedIn(context: Context): Boolean = store(context).getBoolean("signed_in", false)
 
-    fun isRegistered(context: Context): Boolean = store(context).getBoolean("registered", false)
+    fun isRegistered(context: Context): Boolean = store(context).let {
+        it.getBoolean("registered", false) && it.getBoolean("signed_in", false) &&
+            !it.getString("active_email", null).isNullOrBlank() &&
+            it.getString("active_email", null) == it.getString("registered_email", null) &&
+            it.getLong("active_station", 0L) == it.getLong("registered_station", -1L)
+    }
+    fun lastError(context: Context): String? = store(context).getString("last_error", null)
 
-    fun onSessionChanged(context: Context, signedIn: Boolean) {
-        store(context).edit().putBoolean("signed_in", signedIn).apply()
+    fun onSessionChanged(context: Context, signedIn: Boolean, email: String = "", stationId: Long = 0L) {
+        val prefs = store(context)
+        val changed = prefs.getString("active_email", null) != email || prefs.getLong("active_station", 0L) != stationId
+        prefs.edit().putBoolean("signed_in", signedIn).putString("active_email", email).putLong("active_station", stationId).apply {
+            if (changed || !signedIn) putBoolean("registered", false).remove("last_error")
+        }.apply()
         FirebaseMessaging.getInstance().isAutoInitEnabled = signedIn
         if (signedIn) enqueue(context) else WorkManager.getInstance(context).cancelUniqueWork(WORK_NAME)
     }
 
     fun onNewToken(context: Context) {
+        store(context).edit().putBoolean("registered", false).apply()
         if (isSignedIn(context)) enqueue(context)
     }
 
@@ -63,22 +75,38 @@ object PushRegistration {
         try {
             val fcmToken = withTimeout(30_000) { FirebaseMessaging.getInstance().token.awaitTask() }
             val response = StationBackend.api.updateFcmToken("Bearer ${session.token}", FcmTokenRequest(fcmToken))
+            val current = UserPreferences(context.applicationContext).session.first()
+            if (current.email != session.email || current.stationId != session.stationId || !current.isSignedIn || !isSignedIn(context)) {
+                return@withLock ListenableWorker.Result.success()
+            }
             when {
                 response.isSuccessful -> {
-                    store(context).edit().putString("registered_token", fcmToken).putBoolean("registered", true).apply()
+                    store(context).edit().putString("registered_token", fcmToken).putBoolean("registered", true)
+                        .putString("registered_email", session.email).putLong("registered_station", session.stationId).remove("last_error").apply()
+                    Log.i("UbicasurePush", "event=registration_confirmed")
                     ListenableWorker.Result.success()
                 }
-                response.code() in listOf(408, 429) || response.code() >= 500 -> ListenableWorker.Result.retry()
+                response.code() in listOf(408, 409, 429) || response.code() >= 500 -> {
+                    store(context).edit().putBoolean("registered", false)
+                        .putString("last_error", "El servidor no pudo confirmar el registro de este teléfono. Se volverá a intentar.").apply()
+                    Log.w("UbicasurePush", "event=registration_retry http=${response.code()}")
+                    ListenableWorker.Result.retry()
+                }
                 else -> {
-                    store(context).edit().putBoolean("registered", false).apply()
+                    store(context).edit().putBoolean("registered", false)
+                        .putString("last_error", "No se pudo registrar este teléfono. Vuelve a iniciar sesión y actualiza los avisos.").apply()
+                    Log.w("UbicasurePush", "event=registration_rejected http=${response.code()}")
                     ListenableWorker.Result.failure()
                 }
             }
         } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+            store(context).edit().putBoolean("registered", false).putString("last_error", "Firebase tardó en responder. Se volverá a intentar el registro.").apply()
             ListenableWorker.Result.retry()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            store(context).edit().putBoolean("registered", false).putString("last_error", "No se pudo completar el registro de avisos. Revisa tu conexión.").apply()
+            Log.w("UbicasurePush", "event=registration_error type=${e.javaClass.simpleName}")
             ListenableWorker.Result.retry()
         }
     }
@@ -86,7 +114,8 @@ object PushRegistration {
     suspend fun logout(context: Context, userPrefs: UserPreferences) {
         WorkManager.getInstance(context).cancelUniqueWork(WORK_NAME)
         sessionLock.withLock {
-            store(context).edit().putBoolean("signed_in", false).putBoolean("registered", false).apply()
+            store(context).edit().putBoolean("signed_in", false).putBoolean("registered", false)
+                .remove("active_email").remove("active_station").remove("registered_email").remove("registered_station").remove("last_error").apply()
             val messaging = FirebaseMessaging.getInstance()
             messaging.isAutoInitEnabled = false
             // El backend actual no ofrece baja FCM. Se elimina el token en Firebase;

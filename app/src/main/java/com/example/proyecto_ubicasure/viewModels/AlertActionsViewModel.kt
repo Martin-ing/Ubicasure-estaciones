@@ -16,7 +16,7 @@ import kotlinx.coroutines.launch
 data class SavedAlertAnalysisState(
     val imageIndex: Int,
     val loading: Boolean = false,
-    val result: IncidentAnalysis? = null,
+    val result: ImageAnalysisResult? = null,
     val error: String? = null
 )
 
@@ -66,7 +66,7 @@ class AlertActionsViewModel(application: Application) : AndroidViewModel(applica
         if (_state.value.attending) return
         val imageUrl = alert.images.getOrNull(imageIndex) ?: return
         analysisRequest?.cancel()
-        val cached = alert.analysis.getOrNull(imageIndex)?.takeIf { it.incidentDetected != null }
+        val cached = alert.analysis.getOrNull(imageIndex)?.takeIf { it.hasResult }
         val displayed = SavedAlertAnalysisState(imageIndex, loading = cached == null, result = cached)
         _state.value = _state.value.copy(analysis = displayed)
         if (cached != null) return
@@ -86,7 +86,8 @@ class AlertActionsViewModel(application: Application) : AndroidViewModel(applica
                 val body = response.body() ?: error("No se pudo consultar el análisis guardado.")
                 val stored = parseAlertClusters(body).flatMap { it.alerts }.firstOrNull { it.alertId == alertId }
                 val storedIndex = stored?.images?.indexOf(imageUrl) ?: -1
-                val result = stored?.analysis?.getOrNull(storedIndex)?.takeIf { it.incidentDetected != null }
+                val result = stored?.analysis?.getOrNull(storedIndex)?.takeIf { it.hasResult }
+                    ?.copy(imageNumber = imageIndex + 1, imageUrl = imageUrl)
                 _state.value = _state.value.copy(analysis = displayed.copy(loading = false, result = result))
             } catch (e: CancellationException) {
                 throw e

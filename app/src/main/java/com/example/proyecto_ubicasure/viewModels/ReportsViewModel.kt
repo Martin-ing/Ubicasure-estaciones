@@ -24,7 +24,10 @@ data class Report(
     val memberEmail: String,
     val userEmail: String,
     val content: String,
-    val createdAt: String
+    val createdAt: String,
+    val combinedId: Long? = null,
+    val alertCount: Int = 0,
+    val userCount: Int = 0
 )
 
 interface ReportsApi {

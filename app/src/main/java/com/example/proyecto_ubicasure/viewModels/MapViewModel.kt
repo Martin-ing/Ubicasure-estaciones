@@ -8,32 +8,28 @@ import com.example.proyecto_ubicasure.network.StationBackend
 import com.example.proyecto_ubicasure.network.responseError
 import com.google.android.gms.maps.model.LatLng
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import com.example.proyecto_ubicasure.login.UserPreferences
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.OkHttpClient
-import okhttp3.Request
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import retrofit2.http.Body
 import retrofit2.http.POST
+import retrofit2.http.Header
+import com.example.proyecto_ubicasure.nav.messagesRoute
 
 interface ChatApi {
     @POST("chats/")
-    suspend fun createChat(@Body body: ChatRequest): ChatResponse
+    suspend fun createChat(@Header("Authorization") authorization: String, @Body body: ChatRequest): ChatResponse
 }
 data class ChatRequest(val sender: String, val stationId: Long)
-data class ChatResponse(val id: String, val users: List<String>, val stationId: Long)
+data class ChatResponse(val id: String, val users: List<String>, val stationId: Long, val userName: String? = null)
 
 class MapViewModel(application: Application) : AndroidViewModel(application) {
     private val prefs = UserPreferences(application)
-    private val client = StationBackend.client
     private val chatApi = Retrofit.Builder().baseUrl(StationBackend.BASE_URL)
         .client(StationBackend.client)
         .addConverterFactory(GsonConverterFactory.create()).build().create(ChatApi::class.java)
@@ -53,23 +49,12 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val session = prefs.session.first()
                 check(session.isSignedIn) { "Vuelve a iniciar sesión para actualizar tu estación." }
-                if (!getChatIfExists(userEmail, station, session.stationId)) chatApi.createChat(ChatRequest(userEmail, session.stationId))
+                val chat = chatApi.createChat("Bearer ${session.token}", ChatRequest(userEmail, session.stationId))
                 onSuccess()
-                navController.navigate("chat")
+                navController.navigate(messagesRoute(chat.id, chat.users.getOrNull(1) ?: station, userEmail, chat.userName.orEmpty())) {
+                    launchSingleTop = true
+                }
             } catch (e: CancellationException) { throw e } catch (e: Exception) { onError(e.message ?: "No se pudo crear el chat.") }
-        }
-    }
-
-    suspend fun getChatIfExists(user1: String, user2: String, stationId: Long): Boolean = withContext(Dispatchers.IO) {
-        val url = StationBackend.BASE_URL.toHttpUrl().newBuilder()
-            .addPathSegments("chats/getByBothUsers").addPathSegment(user1).addPathSegment(user2)
-            .addQueryParameter("stationId", stationId.toString()).build()
-        client.newCall(Request.Builder().url(url).get().build()).execute().use { response ->
-            when (response.code) {
-                200 -> true
-                404 -> false
-                else -> kotlin.error("No se pudo consultar el chat (${response.code}).")
-            }
         }
     }
 

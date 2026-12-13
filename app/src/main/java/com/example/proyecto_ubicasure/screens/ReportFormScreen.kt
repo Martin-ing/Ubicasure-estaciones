@@ -26,6 +26,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.navigation.NavController
 import com.example.proyecto_ubicasure.login.UserPreferences
 import com.example.proyecto_ubicasure.viewModels.ReportFormViewModel
+import java.util.Locale
 
 @Composable
 fun ReportFormScreen(navController: NavController) {
@@ -36,9 +37,9 @@ fun ReportFormScreen(navController: NavController) {
     })
     val session by userPrefs.session.collectAsState(initial = null)
     val state by model.state.collectAsState()
-    var selectedAlertId by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedIncidentKey by rememberSaveable { mutableStateOf<String?>(null) }
     var showAlertPicker by remember { mutableStateOf(false) }
-    val candidate = state.candidates.firstOrNull { it.alertId == selectedAlertId }
+    val candidate = state.candidates.firstOrNull { it.selectionKey == selectedIncidentKey }
     LaunchedEffect(Unit) { model.loadCandidates() }
     var content by rememberSaveable { mutableStateOf("") }
     var isTruthful by rememberSaveable { mutableStateOf<Boolean?>(null) }
@@ -56,35 +57,43 @@ fun ReportFormScreen(navController: NavController) {
         snackbarHost = { SnackbarHost(snackbarHostState) }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).imePadding().verticalScroll(rememberScrollState())
             .padding(20.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-            Text("Registra la atención realizada y verifica la alerta del usuario.",
+            Text("Registra la atención realizada y verifica las alertas del incidente.",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             StationSectionCard("Atención realizada", Icons.Default.Description) {
                 OutlinedButton(onClick = { showAlertPicker = true }, enabled = !busy,
                     modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
                     Icon(Icons.Default.Notifications, contentDescription = null, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(10.dp))
-                    Text(if (candidate != null) "Cambiar alerta seleccionada" else "Seleccionar alerta atendida")
+                    Text(if (candidate != null) "Cambiar incidente seleccionado" else "Seleccionar incidente atendido")
                 }
                 if (state.loadingCandidates) LinearProgressIndicator(Modifier.fillMaxWidth())
                 state.candidatesError?.let { StationInlineError(it, model::loadCandidates) }
                 if (candidate != null) {
-                    StationDetailRow("Usuario atendido", candidate.userName?.takeIf { it.isNotBlank() } ?: candidate.userEmail)
-                    StationDetailRow("Correo", candidate.userEmail)
-                    Text(if (candidate.hasImages) "La alerta incluye imagen adjunta" else "La alerta no incluye imágenes",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    UserReliabilityBadge(candidate.reliability)
+                    val people = candidate.entries.groupBy { it.userEmail.lowercase(Locale.ROOT) }
+                    Text(reportGroupLabel(candidate.entries.size, people.size),
+                        style = MaterialTheme.typography.titleSmall)
+                    people.values.forEach { alerts ->
+                        val person = alerts.first()
+                        Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            StationDetailRow(person.userName?.takeIf { it.isNotBlank() } ?: "Usuario", person.userEmail)
+                            Text("${alerts.size} ${if (alerts.size == 1) "alerta" else "alertas"} · " +
+                                if (alerts.any { it.hasImages }) "Con imagen adjunta" else "Sin imagen adjunta",
+                                style = MaterialTheme.typography.bodySmall)
+                            UserReliabilityBadge(person.reliability)
+                        }
+                    }
                 }
                 OutlinedTextField(content, { content = it }, label = { Text("Contenido del reporte") },
                     placeholder = { Text("Describe el incidente y la atención brindada") },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 160.dp), minLines = 5, maxLines = 8,
                     enabled = !busy, shape = RoundedCornerShape(12.dp))
             }
-            StationSectionCard("Verificación de la alerta", Icons.Default.FactCheck) {
-                Text("¿La alerta del usuario fue verídica?", style = MaterialTheme.typography.bodyLarge)
-                Text("Esta evaluación actualiza la confiabilidad del usuario.",
+            StationSectionCard("Verificación del incidente", Icons.Default.FactCheck) {
+                Text("¿El incidente reportado fue verídico?", style = MaterialTheme.typography.bodyLarge)
+                Text("La evaluación se aplica una vez a cada usuario del grupo. Si es verdadero, suma 10 puntos sin imagen o 20 con imagen, hasta 100. Si es falso, la confiabilidad de todos queda en 0.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Column(Modifier.fillMaxWidth().selectableGroup()) {
-                    listOf(true to "Sí, la alerta fue verídica", false to "No, la alerta no fue verídica").forEach { (value, label) ->
+                    listOf(true to "Sí, el incidente fue verídico", false to "No, el incidente no fue verídico").forEach { (value, label) ->
                         Row(Modifier.fillMaxWidth().selectable(selected = isTruthful == value,
                             enabled = !busy, role = Role.RadioButton, onClick = { isTruthful = value })
                             .padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -114,6 +123,6 @@ fun ReportFormScreen(navController: NavController) {
         }
     }
     if (showAlertPicker) ReportAlertPicker(state.candidates, state.loadingCandidates, state.candidatesError,
-        onSelect = { selectedAlertId = it.alertId; showAlertPicker = false },
+        onSelect = { selectedIncidentKey = it.selectionKey; showAlertPicker = false },
         onDismiss = { showAlertPicker = false }, onRetry = model::loadCandidates)
 }

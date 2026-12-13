@@ -4,8 +4,6 @@ import com.google.gson.Gson
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 
-data class IncidentAnalysis(val incidentDetected: Boolean?, val incidentType: String? = null)
-
 data class Alert(
     val email: String,
     val latitude: Double,
@@ -15,10 +13,11 @@ data class Alert(
     val alertId: String? = null,
     val level: Int? = null,
     val images: List<String> = emptyList(),
-    val analysis: List<IncidentAnalysis> = emptyList(),
+    val analysis: List<ImageAnalysisResult> = emptyList(),
     val attendingStations: List<String> = emptyList(),
     val createdAt: String? = null,
-    val withinCoverage: Boolean? = null
+    val withinCoverage: Boolean? = null,
+    val combinedId: Long? = null
 )
 
 data class AlertCluster(val alerts: List<Alert>) {
@@ -27,7 +26,8 @@ data class AlertCluster(val alerts: List<Alert>) {
     val latitude: Double get() = alerts.map { it.latitude }.average()
     val longitude: Double get() = alerts.map { it.longitude }.average()
     val highestKnownLevel: Int? get() = alerts.mapNotNull { it.level }.maxOrNull()
-    val stableKey: String get() = alerts.joinToString("|") { it.alertId ?: "${it.email}:${it.latitude}:${it.longitude}" }
+    val stableKey: String get() = alerts.map { it.combinedId }.distinct().singleOrNull()?.let { "combined:$it" }
+        ?: "legacy:" + alerts.map { it.alertId ?: "${it.email}:${it.latitude}:${it.longitude}" }.sorted().joinToString("|")
 }
 
 private fun JsonObject.text(name: String): String? = get(name)?.let {
@@ -50,19 +50,6 @@ private fun stringArray(element: JsonElement?, gson: Gson): List<String> {
     }
 }
 
-fun parseIncidentAnalysis(element: JsonElement?): IncidentAnalysis {
-    if (element == null || !element.isJsonObject) return IncidentAnalysis(null)
-    val obj = element.asJsonObject
-    val incident = obj.get("incident_detected")?.let {
-        if (!it.isJsonPrimitive) null else when (runCatching { it.asString }.getOrNull()) {
-            "true" -> true
-            "false" -> false
-            else -> null
-        }
-    }
-    return IncidentAnalysis(incident, obj.text("incident_type"))
-}
-
 private fun parseAlert(element: JsonElement, gson: Gson): Alert? {
     if (!element.isJsonObject) return null
     val obj = element.asJsonObject
@@ -70,13 +57,8 @@ private fun parseAlert(element: JsonElement, gson: Gson): Alert? {
     val lat = obj.text("latitude")?.toDoubleOrNull() ?: return null
     val lon = obj.text("longitude")?.toDoubleOrNull() ?: return null
     if (!lat.isFinite() || !lon.isFinite() || lat !in -90.0..90.0 || lon !in -180.0..180.0) return null
-    val analysisValue = unpackJson(obj.get("analysis"), gson)
-    val analysis = when {
-        analysisValue == null -> emptyList()
-        analysisValue.isJsonArray -> analysisValue.asJsonArray.map(::parseIncidentAnalysis)
-        analysisValue.isJsonObject -> listOf(parseIncidentAnalysis(analysisValue))
-        else -> emptyList()
-    }
+    val images = stringArray(obj.get("images"), gson)
+    val analysis = ImageAnalysisParser.parse(obj.get("analysis"), images, imageWasAttached = images.isNotEmpty())
     val level = (obj.text("alertLevel") ?: obj.text("level"))?.toIntOrNull()?.takeIf { it in 0..3 }
     return Alert(
         email = email,
@@ -85,8 +67,9 @@ private fun parseAlert(element: JsonElement, gson: Gson): Alert? {
         reliability = ((obj.text("userReliability") ?: obj.text("reliability"))?.toDoubleOrNull()?.toInt() ?: 0).coerceIn(0, 100),
         distanceInKm = obj.text("distanceInKm")?.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0 } ?: 0.0,
         alertId = obj.text("alertId")?.takeIf(String::isNotBlank),
+        combinedId = obj.text("combinedId")?.toLongOrNull()?.takeIf { it > 0L },
         level = level,
-        images = stringArray(obj.get("images"), gson),
+        images = images,
         analysis = analysis,
         attendingStations = stringArray(obj.get("attendingStations"), gson),
         createdAt = obj.text("fechaCreacion"),
@@ -98,14 +81,22 @@ private fun parseAlert(element: JsonElement, gson: Gson): Alert? {
     )
 }
 
-/** Acepta objetos individuales y arreglos agrupados, además de columnas JSON serializadas de MySQL. */
+/** combinedId define el incidente, aunque el servidor todavía devuelva marcadores separados. */
 fun parseAlertClusters(json: JsonElement, gson: Gson = Gson()): List<AlertCluster> {
     require(json.isJsonArray) { "El servidor devolvió un formato de alertas inesperado." }
-    return json.asJsonArray.mapNotNull { element ->
+    val groups = linkedMapOf<String, MutableList<Alert>>()
+    val seen = mutableSetOf<String>()
+    json.asJsonArray.forEachIndexed { index, element ->
         val alerts = if (element.isJsonArray) element.asJsonArray.mapNotNull { parseAlert(it, gson) }
             else listOfNotNull(parseAlert(element, gson))
-        if (alerts.isEmpty()) null else AlertCluster(alerts)
+        alerts.forEach { alert ->
+            if (alert.alertId == null || seen.add(alert.alertId)) {
+                val key = alert.combinedId?.let { "combined:$it" } ?: "legacy:$index"
+                groups.getOrPut(key) { mutableListOf() }.add(alert)
+            }
+        }
     }
+    return groups.values.map { AlertCluster(it.toList()) }
 }
 
 fun parseAttendingStations(json: JsonElement): List<String> {

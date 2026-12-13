@@ -1,9 +1,8 @@
 package com.example.proyecto_ubicasure.screens
 
 import android.content.ContextWrapper
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -46,12 +45,6 @@ fun RefreshAlertsWhenVisible(onRefresh: () -> Unit) {
     }
 }
 
-private fun analysisLabel(result: IncidentAnalysis?): String = when (result?.incidentDetected) {
-    true -> "Incidente detectado${result.incidentType?.let { ": $it" } ?: ""}"
-    false -> "Sin incidentes detectados"
-    null -> "Análisis no disponible"
-}
-
 @Composable
 fun AlertDetailsDialog(
     alert: Alert,
@@ -63,7 +56,7 @@ fun AlertDetailsDialog(
     onShareLocation: (() -> Unit)? = null
 ) {
     val state by actionsViewModel.state.collectAsState()
-    val context = LocalContext.current
+    var expandedImage by remember(alert.alertId, alert.email) { mutableStateOf<String?>(null) }
     LaunchedEffect(alert.alertId, alert.email) { actionsViewModel.clear() }
     val alreadyAttending = station.isNotBlank() && station in alert.attendingStations
     AlertDialog(
@@ -80,9 +73,11 @@ fun AlertDetailsDialog(
                 alert.images.forEachIndexed { index, url ->
                     Divider()
                     Text("Imagen ${index + 1}", fontWeight = FontWeight.SemiBold)
-                    Image(painter = rememberAsyncImagePainter(url), contentDescription = "Imagen de la alerta", modifier = Modifier.fillMaxWidth().height(170.dp), contentScale = ContentScale.Fit)
+                    Image(painter = rememberAsyncImagePainter(url), contentDescription = "Imagen ${index + 1} de la alerta",
+                        modifier = Modifier.fillMaxWidth().height(170.dp)
+                            .clickable(onClickLabel = "Ampliar imagen") { expandedImage = url }, contentScale = ContentScale.Fit)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } }) { Text("Abrir imagen") }
+                        TextButton(onClick = { expandedImage = url }) { Text("Abrir imagen") }
                         TextButton(onClick = { actionsViewModel.viewAnalysis(alert, index) }, enabled = !state.attending && state.analysis?.loading != true) {
                             Text("Ver análisis con IA")
                         }
@@ -110,11 +105,11 @@ fun AlertDetailsDialog(
             onDismissRequest = actionsViewModel::closeAnalysis,
             title = { Text("Análisis con IA") },
             text = {
-                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                Column(Modifier.fillMaxWidth().heightIn(max = 440.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Imagen ${analysis.imageIndex + 1}", fontWeight = FontWeight.SemiBold)
                     when {
                         analysis.loading -> {
+                            Text("Imagen ${analysis.imageIndex + 1}", fontWeight = FontWeight.SemiBold)
                             LinearProgressIndicator(Modifier.fillMaxWidth())
                             Text("Consultando el análisis guardado...")
                         }
@@ -122,7 +117,7 @@ fun AlertDetailsDialog(
                             Text(analysis.error, color = MaterialTheme.colorScheme.error)
                             TextButton(onClick = { actionsViewModel.viewAnalysis(alert, analysis.imageIndex) }) { Text("Reintentar") }
                         }
-                        analysis.result != null -> Text(analysisLabel(analysis.result))
+                        analysis.result != null -> AlertImageAnalysisContent(analysis.result)
                         else -> Text("No hay un análisis con IA disponible para esta imagen.")
                     }
                 }
@@ -130,4 +125,5 @@ fun AlertDetailsDialog(
             confirmButton = { TextButton(onClick = actionsViewModel::closeAnalysis) { Text("Cerrar") } }
         )
     }
+    expandedImage?.let { ZoomableImageDialog(it, onDismiss = { expandedImage = null }) }
 }

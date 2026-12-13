@@ -26,6 +26,7 @@ import android.net.Uri
 import androidx.compose.ui.platform.LocalContext
 import com.example.proyecto_ubicasure.login.UserPreferences
 import com.example.proyecto_ubicasure.viewModels.ChatViewModel
+import com.example.proyecto_ubicasure.nav.messagesRoute
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -107,12 +108,12 @@ fun ChatScreen(navController: NavController? = null, chatViewModel: ChatViewMode
                                 modifier = Modifier.padding(bottom = 4.dp))
                         }
                         items(chats, key = { it.id }) { chat ->
+                            val chatStation = chat.users.getOrNull(1)?.takeIf { it.isNotBlank() } ?: station
                             val userName = chat.displayName(station)
-                            ChatItem(userName = userName, lastMessage = chat.preview(station),
+                            ChatItem(userName = userName, lastMessage = chat.preview(chatStation),
                                 activityTime = MessageTimeline.chatTimeLabel(chat.lastMessage?.timestamp),
                                 onClick = { navController?.navigate(
-                                    "messages/${Uri.encode(chat.id)}/${Uri.encode(station)}/${Uri.encode(chat.userEmail(station))}" +
-                                        "?userName=${Uri.encode(userName)}") {
+                                    messagesRoute(chat.id, chatStation, chat.userEmail(station), userName)) {
                                     launchSingleTop = true
                                 } })
                         }

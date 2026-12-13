@@ -3,10 +3,8 @@ package com.example.proyecto_ubicasure.screens
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ChevronRight
@@ -26,10 +24,13 @@ import com.example.proyecto_ubicasure.login.UserPreferences
 import com.example.proyecto_ubicasure.viewModels.Report
 import com.example.proyecto_ubicasure.viewModels.ReportsViewModel
 import com.example.proyecto_ubicasure.viewModels.ReportsViewModelFactory
+import com.example.proyecto_ubicasure.viewModels.ReportDetailsViewModel
+import com.example.proyecto_ubicasure.nav.messagesRoute
 
 @Composable
 fun ReportsScreen(navController: NavController,
-    viewModel: ReportsViewModel = viewModel(factory = ReportsViewModelFactory(UserPreferences(LocalContext.current)))) {
+    viewModel: ReportsViewModel = viewModel(factory = ReportsViewModelFactory(UserPreferences(LocalContext.current))),
+    detailsModel: ReportDetailsViewModel = androidx.lifecycle.viewmodel.compose.viewModel()) {
     val reports by viewModel.reports.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
     val error by viewModel.error.collectAsState()
@@ -75,22 +76,11 @@ fun ReportsScreen(navController: NavController,
         }
     }
     selectedReport?.let { report ->
-        AlertDialog(onDismissRequest = { selectedReport = null }, shape = RoundedCornerShape(24.dp),
-            icon = { Icon(Icons.Default.Description, contentDescription = null) },
-            title = { Text("Reporte #${report.reportId}", fontWeight = FontWeight.Bold) },
-            text = {
-                Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    StationDetailRow("Usuario atendido", report.userEmail)
-                    StationDetailRow("Generado por", report.memberEmail)
-                    StationDetailRow("Fecha", report.createdAt.take(10))
-                    val time = report.createdAt.substringAfter("T", report.createdAt.substringAfter(" ", "")).take(8)
-                    if (time.isNotBlank()) StationDetailRow("Hora", time)
-                    Divider()
-                    StationDetailRow("Contenido del reporte", report.content)
-                }
-            },
-            confirmButton = { TextButton(onClick = { selectedReport = null }) { Text("Cerrar") } })
+        ReportDetailsDialog(report, detailsModel, onDismiss = { selectedReport = null }, onConversation = { conversation ->
+            selectedReport = null
+            navController.navigate(messagesRoute(conversation.chatId, conversation.station, conversation.userEmail,
+                conversation.userName.orEmpty(), conversation.anchorAt, conversation.anchorSource)) { launchSingleTop = true }
+        })
     }
 }
 
@@ -113,7 +103,9 @@ fun ReportCard(report: Report, onView: () -> Unit) {
                 }
                 Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            StationDetailRow("Usuario atendido", report.userEmail)
+            if (report.combinedId != null) {
+                StationDetailRow("Incidente atendido", reportGroupLabel(report.alertCount, report.userCount))
+            } else StationDetailRow("Usuario del reporte anterior", report.userEmail)
             Text(report.content, style = MaterialTheme.typography.bodyMedium, maxLines = 2,
                 overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text("Ver reporte", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,

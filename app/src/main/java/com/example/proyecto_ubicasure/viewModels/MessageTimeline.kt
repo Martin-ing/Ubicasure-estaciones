@@ -81,6 +81,12 @@ object MessageTimeline {
             .thenBy { it.displayName(username).lowercase(locale) }.thenBy { it.id })
 
     fun dayKey(timestamp: String): String? = parseTimestamp(timestamp)?.let { format("yyyy-MM-dd", it) }
+    fun closestMessageIndex(messages: List<Message>, timestamp: String?): Int? {
+        val target = parseTimestamp(timestamp) ?: return null
+        return messages.mapIndexedNotNull { index, message ->
+            parseTimestamp(message.timestamp)?.let { index to kotlin.math.abs(it - target) }
+        }.minByOrNull { it.second }?.first
+    }
     fun timeLabel(timestamp: String): String = parseTimestamp(timestamp)?.let { format("HH:mm", it) }
         ?: timestamp.trim()
 

@@ -1,11 +1,15 @@
 package com.example.proyecto_ubicasure.viewModels
 
+import com.google.gson.annotations.SerializedName
+
 data class Chat(
     val id: String = "",
     val users: List<String> = emptyList(),
     val stationId: Long? = null,
     val userName: String? = null,
-    val lastMessage: LastMessage? = null
+    val lastMessage: LastMessage? = null,
+    @SerializedName("ActiveUser") val activeUser: Boolean? = null,
+    @SerializedName("ActiveStation") val activeStation: Boolean? = null
 ) {
     // El nombre es solo de presentación. El correo sigue identificando al usuario.
     fun userEmail(station: String): String = users.firstOrNull { it.isNotBlank() && it != station }.orEmpty()

@@ -1,8 +1,10 @@
 package com.example.proyecto_ubicasure.viewModels
 
-import androidx.lifecycle.ViewModel
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.proyecto_ubicasure.network.StationBackend
+import com.example.proyecto_ubicasure.login.UserPreferences
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import kotlinx.coroutines.CancellationException
@@ -20,22 +22,25 @@ import retrofit2.HttpException
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import retrofit2.http.GET
+import retrofit2.http.Header
 import retrofit2.http.Path
 import retrofit2.http.Query
 
 interface ChatApiService {
     @GET("chats/getByUsername/{username}")
-    suspend fun getChatsByUsername(@Path("username") username: String, @Query("stationId") stationId: Long): List<Chat>
+    suspend fun getChatsByUsername(@Header("Authorization") authorization: String, @Path("username") username: String, @Query("stationId") stationId: Long): List<Chat>
 
     @GET("messages/getByChat/{chatId}")
-    suspend fun getHistory(@Path("chatId") chatId: String): List<Message>
+    suspend fun getHistory(@Header("Authorization") authorization: String, @Path("chatId") chatId: String): List<Message>
 }
 
-class ChatViewModel : ViewModel() {
+class ChatViewModel(application: Application) : AndroidViewModel(application) {
+    private val prefs = UserPreferences(application)
     private val api = Retrofit.Builder().client(StationBackend.client).baseUrl(StationBackend.BASE_URL)
         .addConverterFactory(GsonConverterFactory.create()).build().create(ChatApiService::class.java)
     private val db = FirebaseFirestore.getInstance()
     private var listener: ListenerRegistration? = null
+    private var stationListener: ListenerRegistration? = null
     private var polling: Job? = null
     private var request: Job? = null
     private var generation = 0
@@ -75,6 +80,12 @@ class ChatViewModel : ViewModel() {
                 if (error != null) startPolling(current)
                 else if (snapshot != null && !snapshot.metadata.isFromCache) refreshChats()
             }
+        stationListener = db.collection("chats").whereEqualTo("stationId", stationId)
+            .addSnapshotListener { snapshot, error ->
+                if (current != generation) return@addSnapshotListener
+                if (error != null) startPolling(current)
+                else if (snapshot != null && !snapshot.metadata.isFromCache) refreshChats()
+            }
     }
 
     fun refreshChats() {
@@ -92,7 +103,7 @@ class ChatViewModel : ViewModel() {
             do {
                 refreshPending = false
                 try {
-                    val response = api.getChatsByUsername(name, id)
+                    val response = api.getChatsByUsername(prefs.getAuthorizationHeader(), name, id).filter { it.activeStation != false }
                     val chats = enrichLegacyChats(response, name, current)
                     if (current == generation) {
                         _chats.value = MessageTimeline.orderedChats(chats, name)
@@ -126,7 +137,7 @@ class ChatViewModel : ViewModel() {
             if (cached != null || (!needsName && merged.lastMessage != null)) merged
             else permits.withPermit {
                 try {
-                    val enriched = merged.withHistory(api.getHistory(chat.id), station)
+                    val enriched = merged.withHistory(api.getHistory(prefs.getAuthorizationHeader(), chat.id), station)
                     if (current == generation) legacyChats[chat.id] = enriched
                     enriched
                 } catch (error: CancellationException) {
@@ -153,6 +164,8 @@ class ChatViewModel : ViewModel() {
         generation++
         listener?.remove()
         listener = null
+        stationListener?.remove()
+        stationListener = null
         request?.cancel()
         request = null
         polling?.cancel()
